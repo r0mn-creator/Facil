@@ -409,4 +409,33 @@ class VoiceTest {
         d.hear("llama a José")
         assertEquals(it, Action.PlaceCall(joseL, false), d.hear(it).action)
     }
+
+    @Test fun answersInTheLanguageSpoken() {
+        val d = Dialog({ People(listOf(Person("1", "María", listOf("mi hija", "my daughter")))) })
+        assertEquals(Lang.EN, d.hear("what time is it?").lang)
+        assertEquals(Lang.ES, d.hear("¿qué hora es?").lang)
+        assertEquals(Lang.EN, d.hear("the blue one was over there with them").lang)
+        assertEquals(Lang.ES, d.hear("el azul estaba allá con los otros").lang)
+    }
+
+    /** What the Spanish and the English recogniser really gave for the same recordings. */
+    @Test fun picksTheEarThatUnderstood() {
+        val d = Dialog({ People(listOf(Person("1", "María", listOf("mi hija", "my daughter")))) })
+        fun lang(vararg heard: String) = d.hear(heard.toList()).also { d.reset() }.lang
+        assertEquals(Lang.ES, lang("Lee mis mensajes.", "Ley amsmment sucs"))
+        assertEquals(Lang.EN, lang("Reed my Massages", "Read my messages"))
+        assertEquals(Lang.ES, lang("¿Qué hora es", "Hey ho that is"))
+        assertEquals(Lang.EN, lang("What Time Is it", "What time is it"))
+        val call = d.hear(listOf("Caull My DoDutter", "Call my daughter"))
+        assertEquals(Lang.EN, call.lang)
+        assertTrue(call.action is Action.PlaceCall)
+    }
+
+    @Test fun dictationKeepsTheConversationsLanguage() {
+        val d = Dialog({ People(listOf(Person("1", "María"))) })
+        d.hear("mándale un mensaje a María")
+        val t = d.hear(listOf("Ay guil bi der sun", "I will be there soon"))
+        assertEquals(Lang.ES, t.lang)
+        assertTrue(t.say!!.contains("I will be there soon"))
+    }
 }

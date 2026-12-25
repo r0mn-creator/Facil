@@ -96,8 +96,11 @@ class Dialog(
         val text = choose(guesses.filter { it.isNotBlank() }.ifEmpty { listOf("") }, phone)
         // Dictated words are hers, so only a plain "cancela" or "ayuda" is taken out of them.
         val heard = if (before is Waiting.ForBody || before is Waiting.ForTask) Grammar.parse(text) else parse(text)
-        // Dictated words can come from either language, so they never switch it.
-        if (before !is Waiting.ForBody && before !is Waiting.ForTask) heard.lang?.let { lang = it }
+        // The answer comes in the language of the question. Dictated words never switch it:
+        // a message in English for a grandson does not mean the talk is in English now.
+        if (before !is Waiting.ForBody && before !is Waiting.ForTask) {
+            (heard.lang ?: Tongue.of(text).takeIf { heard.command == Unknown && before == null })?.let { lang = it }
+        }
         val turn = when {
             phone == Phone.RINGING -> whileRinging(text, heard.command)
             phone == Phone.IN_CALL && heard.command in setOf(HangUp, Cancel) -> done(null, Action.EndCall)
@@ -123,14 +126,18 @@ class Dialog(
     /** Picks the guess that makes sense here, such as the one naming a real contact. */
     private fun choose(guesses: List<String>, phone: Phone): String {
         val w = waiting
-        if (guesses.size == 1 || (phone == Phone.IDLE && (w is Waiting.ForBody || w is Waiting.ForTask))) return guesses[0]
+        if (guesses.size == 1) return guesses[0]
+        // One guess may come from a Spanish ear and the other from an English one: the right one reads like its language.
+        if (phone == Phone.IDLE && (w is Waiting.ForBody || w is Waiting.ForTask)) return guesses.maxBy(::fluency)
         if (w is Waiting.ForYes || phone == Phone.RINGING) {
             val answers = guesses.mapNotNull { yesNo(it) }.distinct()
             // "Sí" and "no" both heard: better to ask again than to guess.
             if (answers.size > 1) return ""
         }
-        return guesses.maxBy { score(it, w) }
+        return guesses.maxWith(compareBy({ score(it, w) }, ::fluency))
     }
+
+    private fun fluency(text: String) = maxOf(Tongue.share(text, Lang.ES), Tongue.share(text, Lang.EN))
 
     private fun score(text: String, w: Waiting?): Int {
         fun who(words: Words, pool: People) = when (val f = pool.find(words)) {

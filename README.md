@@ -22,6 +22,12 @@ assistant, for people who are losing their sight.
 | Mis aplicaciones | Show me my apps |
 | ¿Qué hora es? | What time is it? |
 | Ya tomé mis pastillas | I took my pills |
+| Despiértame a las siete | Set an alarm for seven |
+| Ponme a Pedro Infante | Play some music |
+| ¿Quién me llamó? | Who called me? |
+| Está muy oscuro | Turn on the light |
+| Háblame más fuerte | Louder |
+| Huele a gas | I smell gas |
 | Ayuda / Me caí | Help / I fell |
 
 ## How it behaves

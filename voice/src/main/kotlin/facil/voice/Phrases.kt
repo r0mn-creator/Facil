@@ -18,13 +18,27 @@ interface Phrases {
     val didntCatch: String
     val giveUp: String
     val sayItAgain: String
-    val nothingToRepeat: String
     val examples: String
     val whatToRemember: String
     val whatTime: String
     val willRemind: String
     val imWell: String
     val welcome: String
+    val iAm: String
+    val howKind: String
+    val goodNight: String
+    val sorryUnwell: String
+    val keepCompany: String
+    val lookingUp: String
+    val jokes: List<String>
+    fun playing(what: String): String
+    fun putOn(what: String): String
+    fun adding(name: String): String
+    fun itIs(name: String?): String
+    fun tryThis(name: String?): String
+    val glad: String
+    val oneByOne: String
+    fun year(at: LocalDateTime): String
     fun hello(hour: Int): String
     fun calling(name: String, video: Boolean): String
     fun callThem(name: String): String
@@ -64,13 +78,28 @@ object Spanish : Phrases {
     override val didntCatch = "No le entendí."
     override val giveUp = "No le pude entender. Toque Hablar para intentar otra vez."
     override val sayItAgain = "Está bien. Dígame el mensaje otra vez."
-    override val nothingToRepeat = "Todavía no he dicho nada."
-    override val examples = "Puede decir: llama a, y un nombre. Lee mis mensajes. Dile a, un nombre, y el mensaje. Recuérdame, y a qué hora. Abre, y una aplicación. O diga: ayuda. ¿Qué necesita?"
+    override val examples = "Puede decir: llama a, y un nombre. Lee mis mensajes. Dile a, un nombre, y el mensaje. Recuérdame, y a qué hora. Abre, y una aplicación. Ponme, y una canción. O diga: ayuda. ¿Qué necesita?"
     override val whatToRemember = "¿Qué quiere que le recuerde?"
     override val whatTime = "¿A qué hora?"
     override val willRemind = "Listo. Yo le aviso."
     override val imWell = "Muy bien, gracias. ¿En qué le ayudo?"
     override val welcome = "De nada. Aquí estoy."
+    override val iAm = "Soy su ayudante. Puedo llamar, mandar mensajes, poner música y recordarle sus medicinas. ¿Qué necesita?"
+    override val howKind = "Qué bonito. Aquí estoy para usted."
+    override val goodNight = "Que descanse. Aquí estoy si me necesita."
+    override val sorryUnwell = "Lo siento mucho. ¿Quiere que llame a su familia?"
+    override val keepCompany = "Aquí estoy con usted. ¿Quiere llamar a alguien?"
+    override val lookingUp = "Déjeme buscarlo."
+    override val jokes = listOf("¿Qué le dijo un pez a otro pez? Nada.", "¿Por qué está triste el libro de matemáticas? Porque tiene muchos problemas.",
+        "¿Qué hace una abeja en el gimnasio? ¡Zumba!")
+    override fun playing(what: String) = "Buscando $what."
+    override fun putOn(what: String) = "¿Le pongo $what?"
+    override fun adding(name: String) = "Vamos a guardar a $name."
+    override fun itIs(name: String?) = if (name == null) "No conozco ese número." else "Es $name."
+    override fun tryThis(name: String?) = "Puede decir: " + (if (name == null) "" else "llama a $name, o ") + "lee mis mensajes."
+    override val glad = "Qué bueno. Aquí estoy."
+    override val oneByOne = "Vamos uno por uno."
+    override fun year(at: LocalDateTime) = "Estamos en el año ${at.year}."
     override fun hello(hour: Int) = greeting(hour) + ". ¿Qué necesita?"
     override fun calling(name: String, video: Boolean) = if (video) "Haciendo videollamada con $name." else "Llamando a $name."
     override fun callThem(name: String) = "¿Quiere llamar a $name?"
@@ -81,7 +110,7 @@ object Spanish : Phrases {
     override fun sent(name: String) = "Mandando el mensaje a $name."
     override fun didYouMean(name: String) = "¿Quiso decir $name?"
     override fun whichOne(names: List<String>) = "¿Cuál: ${names.dropLast(1).joinToString(", ")} o ${names.last()}?"
-    override fun dontKnow(said: String) = "No encuentro a $said. ¿Me repite el nombre?"
+    override fun dontKnow(said: String) = "No encuentro a ${if (said.lowercase().startsWith("mi ")) "su " + said.drop(3) else said}. ¿Me repite el nombre?"
     override fun opening(name: String) = "Abriendo $name."
     override fun openIt(name: String) = "¿Abro $name?"
     override fun noSuchApp(said: String) = "No tengo $said. ¿Quiere ver sus aplicaciones?"
@@ -122,13 +151,28 @@ object English : Phrases {
     override val didntCatch = "I didn't understand."
     override val giveUp = "I couldn't understand. Touch Talk to try again."
     override val sayItAgain = "Okay. Tell me the message again."
-    override val nothingToRepeat = "I haven't said anything yet."
-    override val examples = "You can say: call, and a name. Read my messages. Tell, a name, and the message. Remind me, and the time. Open, and an app. Or say: help. What do you need?"
+    override val examples = "You can say: call, and a name. Read my messages. Tell, a name, and the message. Remind me, and the time. Open, and an app. Play, and a song. Or say: help. What do you need?"
     override val whatToRemember = "What should I remind you about?"
     override val whatTime = "At what time?"
     override val willRemind = "Done. I'll let you know."
     override val imWell = "Very well, thank you. How can I help?"
     override val welcome = "You're welcome. I'm here."
+    override val iAm = "I'm your helper. I can call, send messages, play music and remind you of your medicine. What do you need?"
+    override val howKind = "How kind. I'm here for you."
+    override val goodNight = "Sleep well. I'm here if you need me."
+    override val sorryUnwell = "I'm so sorry. Do you want me to call your family?"
+    override val keepCompany = "I'm here with you. Do you want to call someone?"
+    override val lookingUp = "Let me look it up."
+    override val jokes = listOf("What do you call a fish with no eyes? A fsh.", "Why is the maths book sad? It has too many problems.",
+        "What do you call a sleeping bull? A bulldozer.")
+    override fun playing(what: String) = "Looking for $what."
+    override fun putOn(what: String) = "Should I play $what?"
+    override fun adding(name: String) = "Let's save $name."
+    override fun itIs(name: String?) = if (name == null) "I don't know that number." else "It's $name."
+    override fun tryThis(name: String?) = "You can say: " + (if (name == null) "" else "call $name, or ") + "read my messages."
+    override val glad = "Good. I'm here."
+    override val oneByOne = "One at a time."
+    override fun year(at: LocalDateTime) = "It's ${at.year}."
     override fun hello(hour: Int) = when (hour) { in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; else -> "Good evening" } + ". What do you need?"
     override fun calling(name: String, video: Boolean) = if (video) "Video calling $name." else "Calling $name."
     override fun callThem(name: String) = "Do you want to call $name?"

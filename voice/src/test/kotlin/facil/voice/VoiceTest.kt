@@ -1,7 +1,9 @@
 package facil.voice
 
+import facil.voice.Command.*
 import org.junit.Assert.*
 import org.junit.Test
+import java.time.LocalDateTime
 
 class VoiceTest {
     private val maria = Person("1", "María", listOf("mi hija", "Mari"))
@@ -313,5 +315,98 @@ class VoiceTest {
         val d = withApps()
         d.hear("dile a Ana")
         assertEquals("Mensaje para Ana: Abre YouTube. ¿Lo mando?", d.hear("abre YouTube").say)
+    }
+
+    private val media = Apps(listOf(App("youtube", "YouTube"), App("photos", "Google Fotos"), App("camera", "Cámara")))
+    private fun robust() = Dialog({ people }, apps = { media }, now = { LocalDateTime.of(2026, 12, 25, 16, 20) })
+
+    /** What is left when the rules have done their best: nothing here may call, write or raise an alarm. */
+    private fun harmless(vararg said: String) = said.forEach {
+        val a = robust().hear(it).action
+        assertFalse("$it -> $a", a is Action.PlaceCall || a is Action.SendMessage || a is Action.DialNumber || a is Action.StartHelp)
+    }
+
+    private fun simply(c: Command, vararg said: String) = said.forEach {
+        assertEquals(it, Action.Simple(c), robust().hear(it).action)
+    }
+
+    @Test fun callsSaidManyWays() = calls(maria, false, "pásame con mi hija", "conéctame con María", "será que me puedes marcar a mi hija",
+        "me urge hablar con mi hija", "tengo ganas de platicar con mi hija", "échame una llamadita a María", "fíjate que quiero hablar con mi hija",
+        "llama llama a a María", "marcame a mi ija", "yama a mi ija", "Jarvis llama a mi hija", "bueno pues entonces llámale a mi hija")
+
+    @Test fun messagesSaidManyWays() {
+        asksToSend("Ana", "Un beso", "mándale un beso a Ana")
+        asksToSend("Carlos", "Ya llegué", "manda un mensaje a Carlos diciendo que ya llegué", "mensaje para Carlos ya llegué")
+        asksToSend("María", "Que llame al doctor", "dile a mi hija que llame al doctor")
+        asksToSend("Ana", "Huele a gas aquí", "dile a Ana que huele a gas aquí")
+        asksToSend("María", "Ya comí", "dile a mi hija y a mi hijo que ya comí")
+    }
+
+    @Test fun oppositeOfARequest() {
+        listOf("no llames a Carlos", "no quiero llamar a María", "no le mandes nada a Ana", "ya no quiero hablar con Carlos",
+            "no contestes", "don't call Carlos").forEach {
+            val d = robust()
+            assertNull(it, d.hear(it).action)
+            assertNull("$it, then yes", d.hear("sí").action)
+        }
+    }
+
+    @Test fun danger() = listOf("huele a gas", "se está quemando la cocina", "estoy sangrando", "hay un ladrón", "me pegué en la cabeza",
+        "no siento el brazo", "no respiro bien", "ayúdame a levantarme", "I smell gas").forEach {
+        assertEquals(it, Action.StartHelp(), robust().hear(it).action)
+    }
+
+    @Test fun unwellAsksFirst() = listOf("me duele la rodilla", "me corté la mano", "se me bajó el azúcar", "necesito un doctor").forEach {
+        val d = robust()
+        assertNull(it, d.hear(it).action)
+        assertEquals(it, Action.StartHelp(), d.hear("sí").action)
+    }
+
+    @Test fun talkIsNotACommand() = harmless("la pastilla está muy cara", "mi hija es muy bonita", "la comida estuvo rica", "estoy bien",
+        "ya no me siento mal", "no me caí", "no necesito ayuda", "María me llamó ayer", "tengo hambre", "tengo miedo", "mmm", "sí", "eh pues")
+
+    @Test fun littleThings() {
+        simply(Louder, "háblame más fuerte", "no se oye nada", "ponle más volumen", "turn up the volume")
+        simply(Quieter, "se oye muy fuerte")
+        simply(LightOn, "está muy oscuro")
+        simply(StopPlaying, "para la música", "pausa")
+        simply(BiggerText, "hazme más grande la letra", "no veo bien la pantalla")
+        simply(WhereAmI, "cómo llego a mi casa")
+        simply(WhoCalled, "me habló alguien mientras dormía", "quién me anda llamando")
+        simply(ShowReminders, "qué tengo que hacer hoy", "quítame la alarma")
+        simply(MyNumber, "cuál es mi número")
+        assertEquals(Action.Play("Pedro Infante"), robust().hear("abre YouTube y pon a Pedro Infante").action)
+        assertTrue(robust().hear("ponme a José José").say!!.contains("José José"))
+        assertEquals("photos", (robust().hear("quiero ver las fotos de mis nietos").action as Action.OpenApp).app.id)
+        assertEquals(Action.Ask("quién es el presidente"), robust().hear("quién es el presidente").action)
+        assertTrue(robust().hear("qué año es").say!!.contains("2026"))
+    }
+
+    @Test fun alarmsAreForTheMorning() {
+        val d = robust()
+        d.hear("despiértame a las siete y media")
+        assertEquals(LocalDateTime.of(2026, 12, 26, 7, 30), (d.hear("sí").action as Action.Remind).at)
+        val e = robust()
+        e.hear("set an alarm for seven")
+        assertEquals(LocalDateTime.of(2026, 12, 26, 7, 0), (e.hear("yes").action as Action.Remind).at)
+    }
+
+    @Test fun numberInWords() {
+        val d = robust()
+        assertNull(d.hear("llama al cinco cinco uno dos tres cuatro cinco seis siete ocho").action)
+        assertEquals(Action.DialNumber("5512345678"), d.hear("sí").action)
+    }
+
+    @Test fun addsToAMessage() {
+        val d = robust()
+        d.hear("dile a Carlos que ya comí")
+        d.hear("sí pero agrégale que con salsa")
+        assertEquals(Action.SendMessage(carlos, "Ya comí, con salsa"), d.hear("sí").action)
+    }
+
+    @Test fun choosesBySurnameOrOrder() = listOf("López", "el primero").forEach {
+        val d = robust()
+        d.hear("llama a José")
+        assertEquals(it, Action.PlaceCall(joseL, false), d.hear(it).action)
     }
 }

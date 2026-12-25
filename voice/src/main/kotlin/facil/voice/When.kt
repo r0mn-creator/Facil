@@ -7,7 +7,8 @@ data class Reminder(val what: Words, val at: LocalDateTime?, val daily: Boolean)
 
 /**
  * Finds times such as "a las cinco y media de la tarde", "en media hora" or "at 7 pm".
- * With no part of the day given, the next time the clock shows that hour is meant.
+ * With no part of the day given, the next time the clock shows that hour is meant, except
+ * that alarms and daily reminders from five to eleven are taken as the morning.
  */
 object When {
     private val numbers: Map<String, Int> = buildMap {
@@ -37,6 +38,7 @@ object When {
         fun take(m: MatchResult) { for (i in m.range) if (key[i] != ' ') key[i] = '_' }
 
         val everyDay = daily.find(key)?.also(::take) != null
+        val early = everyDay || said.list.firstOrNull()?.key == Grammar.WAKE
         val at = when {
             soon.find(key) != null -> {
                 val m = soon.find(key.toString())!!
@@ -50,7 +52,7 @@ object When {
             noon.find(key) != null -> { take(noon.find(key)!!); next(now, 12 * 60, true, dayAfter(key, ::take)) }
             clock.find(key) != null -> {
                 val m = clock.find(key)!!
-                minuteOfDay(m)?.let { (minute, exact) -> take(m); next(now, minute, exact, dayAfter(key, ::take)) }
+                minuteOfDay(m)?.let { (minute, exact) -> take(m); next(now, minute, exact || (early && minute in 5 * 60 until 12 * 60), dayAfter(key, ::take)) }
             }
             else -> null
         }

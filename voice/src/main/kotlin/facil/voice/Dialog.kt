@@ -11,6 +11,14 @@ sealed interface Action {
     data class ReadMessages(val from: Person?) : Action
     data class Remind(val text: String, val at: LocalDateTime, val daily: Boolean) : Action
     data class OpenApp(val app: App) : Action
+    /** Looks for [what] in whatever plays videos or music. */
+    data class Play(val what: String) : Action
+    /** A question to look up and read the answer to. */
+    data class Ask(val question: String) : Action
+    /** Shows and reads out the number, one digit at a time. */
+    data class TellNumber(val person: Person) : Action
+    /** Opens a new page of the phone book with the name filled in. */
+    data class AddPerson(val name: String) : Action
     data object AnswerCall : Action
     data object EndCall : Action
     /** Starts the countdown that calls family, or the emergency services if [emergency]. */
@@ -51,6 +59,7 @@ class Dialog(
     val wantsYesNo get() = waiting is Waiting.ForYes
 
     private var misses = 0
+    private var jokes = 0
     private var lastSaid: String? = null
 
     /** Who wrote last, so "contéstale que sí" knows where to go. */
@@ -62,6 +71,7 @@ class Dialog(
 
     /** The last person called or who called, for "llama otra vez" and "regrésale la llamada". */
     var lastCalled: Person? = null
+    /** Also who is calling right now, while it rings; null for a number she does not have. */
     var lastCaller: Person? = null
         set(value) { field = value; if (value != null) about = value }
 
@@ -84,7 +94,8 @@ class Dialog(
     fun hear(guesses: List<String>, phone: Phone = Phone.IDLE): Turn {
         val before = waiting
         val text = choose(guesses.filter { it.isNotBlank() }.ifEmpty { listOf("") }, phone)
-        val heard = parse(text)
+        // Dictated words are hers, so only a plain "cancela" or "ayuda" is taken out of them.
+        val heard = if (before is Waiting.ForBody || before is Waiting.ForTask) Grammar.parse(text) else parse(text)
         // Dictated words can come from either language, so they never switch it.
         if (before !is Waiting.ForBody && before !is Waiting.ForTask) heard.lang?.let { lang = it }
         val turn = when {
@@ -101,7 +112,12 @@ class Dialog(
     private fun parse(text: String): Heard {
         val heard = Grammar.parse(text)
         val c = heard.command
-        return if (c is Open && c.loose && apps().find(c.app).apps.isEmpty()) Heard(Unknown, null) else heard
+        return when {
+            c is Open && c.loose && apps().find(c.app).apps.isEmpty() -> Hints.find(Words.of(text))
+            c is Play && apps().find(c.what).sure -> Heard(Open(c.what), heard.lang)
+            c == Unknown || c is Ask -> Hints.find(Words.of(text)).takeIf { it.command != Unknown } ?: heard
+            else -> heard
+        }
     }
 
     /** Picks the guess that makes sense here, such as the one naming a real contact. */
@@ -147,6 +163,7 @@ class Dialog(
 
     private fun whileRinging(text: String, c: Command): Turn = when {
         c == Help || c == Emergency -> run(c, text)
+        c == WhoIsIt -> ask(say.itIs(lastCaller?.name) + " " + say.answerIt)
         c == Cancel || yesNo(text) == false -> done(null, Action.EndCall)
         yesNo(text) == true -> done(null, Action.AnswerCall)
         else -> ask(say.answerIt)
@@ -180,6 +197,7 @@ class Dialog(
             }
             is Waiting.ForApp -> {
                 val name = Grammar.trim(Words.of(text))
+                w.choices?.let { nth(name, it) }?.let { return done(say.opening(it.name), Action.OpenApp(it)) }
                 val pool = w.choices?.let(::Apps) ?: apps()
                 val found = pool.find(name)
                 when {
@@ -191,6 +209,7 @@ class Dialog(
             is Waiting.ForWho -> {
                 val pool = w.choices?.let(::People) ?: people()
                 val name = Grammar.trim(Words.of(text))
+                w.choices?.let { some -> nth(name, some) ?: bySurname(name, some) }?.let { waiting = null; return w.then(it) }
                 when (val who = pool.find(name)) {
                     is Who.Found -> { waiting = null; withPerson(who, w.then) }
                     is Who.Several -> chooseFrom(who.people, w.then)
@@ -216,18 +235,40 @@ class Dialog(
                 else resolve(c.from, say.whoseMessages) { done(null, Action.ReadMessages(it)) }
             is Remind -> When.find(c.said, now()).let { remind(it.what, it.at, it.daily) }
             is Open -> open(c.app)
+            is Play -> done(say.playing(c.what.raw()), Action.Play(c.what.raw()))
+            is PutOn -> {
+                val who = people().find(c.who)
+                if (who is Who.Found && who.sure && who.wordsUsed == c.who.list.size) confirm(say.callThem(who.person.name), { call(who.person, false) })
+                else if (apps().find(c.who).sure) open(c.who)
+                else confirm(say.putOn(c.who.raw()), { done(say.playing(c.who.raw()), Action.Play(c.who.raw())) })
+            }
+            // "¿Dónde está mi hija?" is about the family, not the world.
+            is Ask -> guess(Words.of(text), onlyFamily = true) ?: done(say.lookingUp, Action.Ask(c.question.raw()))
+            is AskNumber -> resolve(c.who, say.whoAgain) { done(null, Action.TellNumber(it)) }
+            is AddPerson -> c.name.raw().trimEnd('.').replaceFirstChar { it.uppercase() }.let { done(say.adding(it), Action.AddPerson(it)) }
+            WhoIsIt -> done(say.nobodyCalling)
+            Unwell -> confirm(say.sorryUnwell, { done(null, Action.StartHelp()) })
+            Lonely -> confirm(say.keepCompany, { resolve(nothing, say.whoToCall) { call(it, false) } }, no = { done(say.welcome) }) { said ->
+                (people().find(said.dropWhile { it in corrections || it == "si" || it == "llama" }) as? Who.Found)?.takeIf { it.sure }?.let { call(it.person, false) }
+            }
+            Joke -> done(say.jokes[jokes++ % say.jokes.size])
+            WhoAreYou -> done(say.iAm).copy(listen = true)
+            Love -> done(say.howKind)
+            GoodNight -> done(say.goodNight)
             Help -> done(null, Action.StartHelp())
             Emergency -> done(null, Action.StartHelp(emergency = true))
             // Nothing is ringing, so "contesta" means the last message.
             Answer -> lastSender?.let { withBody(it, nothing) } ?: done(say.nobodyCalling)
-            HangUp, Cancel, No -> done(say.cancelled)
+            HangUp, Cancel, No, Dont -> done(say.cancelled)
+            ImFine -> done(say.glad)
+            Year -> done(say.year(now()))
             Time -> done(say.time(now()))
             Date -> done(say.today(now()))
             Tomorrow -> done(say.tomorrow(now().plusDays(1)))
             Hello -> done(say.hello(now().hour)).copy(listen = true)
             HowAreYou -> done(say.imWell).copy(listen = true)
             Thanks -> done(say.welcome)
-            Repeat -> done(lastSaid ?: say.nothingToRepeat)
+            Repeat -> lastSaid?.let { done(it) } ?: done(say.examples).copy(listen = true)
             WhatCanISay -> done(say.examples).copy(listen = true)
             Yes -> missed(null)
             Unknown -> guess(Words.of(text)) ?: missed(null)
@@ -271,16 +312,17 @@ class Dialog(
      * A sentence no rule fits, but which names somebody: "este, a mi hija, que la quiero
      * llamar". Only ever asks; nothing is done without a yes.
      */
-    private fun guess(said: Words): Turn? {
+    private fun guess(said: Words, onlyFamily: Boolean = false): Turn? {
         val trimmed = Grammar.trim(said)
         val bare = (people().find(trimmed.dropWhile { it in wishes }) as? Who.Found)
             ?.takeIf { it.sure && it.wordsUsed == trimmed.dropWhile { k -> k in wishes }.list.size }?.person
         val app = trimmed.dropWhile { it in wishes }
-        if (bare == null && apps().find(app).sure) return open(app)
+        if (!onlyFamily && bare == null && apps().find(app).sure) return open(app)
         val named = bare ?: said.list.indices.firstNotNullOfOrNull { (people().find(said.drop(it)) as? Who.Found)?.takeIf { f -> f.sure }?.person } ?: return null
         return when {
             messageHint.containsMatchIn(said.key) -> confirm(say.writeTo(named.name), { withBody(named, nothing) })
-            bare != null || callHint.containsMatchIn(said.key) -> confirm(say.callThem(named.name), { call(named, false) })
+            onlyFamily && !familyHint.containsMatchIn(said.key) -> null
+            bare != null || onlyFamily || callHint.containsMatchIn(said.key) || familyHint.containsMatchIn(said.key) -> confirm(say.callThem(named.name), { call(named, false) })
             else -> null
         }
     }
@@ -297,6 +339,9 @@ class Dialog(
         var rest = c.who.drop(used)
         // "A mi hija María": the second name is the same person, not the message.
         if (who is Who.Found) rest = rest.drop(sameAgain(who.person, rest))
+        // "Dile a María y a Carlos que…": one message is read back and sent at a time.
+        val other = rest.list.firstOrNull()?.key in setOf("y", "and") && (people().find(rest.drop(1)) as? Who.Found)?.sure == true
+        if (other && who is Who.Found) return handle(who) { withBody(it, shaped(c.body)) }.let { it.copy(say = "${say.oneByOne} ${it.say}") }
         val body = if (used == 0 || rest.isEmpty) c.body else joinBody(rest, c.body)
         return handle(who) { withBody(it, shaped(body)) }
     }
@@ -319,7 +364,9 @@ class Dialog(
     /** Asked for the message, people often answer "dile que ya voy" instead of "ya voy". */
     private fun bodyOnly(said: Words): Words {
         val c = Grammar.parse(said.raw()).command
-        return if (c is Send && c.who.isEmpty && !c.body.isEmpty) c.body else said
+        if (c is Send && c.who.isEmpty && !c.body.isEmpty) return c.body
+        // Said on its own, "que ya llegué" is only "ya llegué". A wish gets its "que" back later.
+        return if (lang == Lang.ES && said.list.size > 1 && said.list[0].raw.lowercase() == "que") said.drop(1) else said
     }
 
     private fun withBody(p: Person, body: Words): Turn {
@@ -343,7 +390,7 @@ class Dialog(
     }
 
     private fun changeMessage(p: Person, body: Words, said: Words): Turn? {
-        val rest = said.dropWhile { it in corrections }
+        val rest = said.dropWhile { it in corrections || it == "si" || it == "pero" }
         val corrected = rest.list.size < said.list.size
         extra.find(rest.key)?.let { return confirmMessage(p, Words.of(body.raw() + ",") + rest.from(it.range.last + 1)) }
         if (rest.key in rewrite) { waiting = Waiting.ForBody(p); return ask(say.sayItAgain) }
@@ -391,7 +438,8 @@ class Dialog(
         val found = people().find(who)
         if (whole && found is Who.Found && found.wordsUsed < who.list.size) {
             val rest = who.drop(found.wordsUsed)
-            if (sameAgain(found.person, rest) < rest.list.size) return handle(found.copy(sure = false), then)
+            // "Llama a Ana, que no me ha llamado" is still Ana.
+            if (sameAgain(found.person, rest) < rest.list.size && rest.list[0].key !in because) return handle(found.copy(sure = false), then)
         }
         return handle(found, then)
     }
@@ -415,6 +463,19 @@ class Dialog(
             (people().find(rest) as? Who.Found)?.takeIf { it.sure && it.wordsUsed == rest.list.size }?.let { then(it.person) }
         }
 
+    /** "El segundo", "la primera", "el último". */
+    private fun <T> nth(said: Words, some: List<T>): T? {
+        val i = said.list.filter { it.key !in setOf("el", "la", "al", "a", "the", "one", "numero", "number") }.singleOrNull()?.key ?: return null
+        if (i in setOf("ultimo", "ultima", "last")) return some.last()
+        return some.getOrNull(ordinals.indexOfFirst { i in it })
+    }
+
+    /** Asked which José, people answer "Ramírez". */
+    private fun bySurname(said: Words, some: List<Person>): Person? {
+        val heard = said.list.map { sound(it.key) }
+        return some.filter { p -> p.name.split(' ').drop(1).any { part -> heard.any { distance(it, sound(fold(part))) <= if (it.length > 5) 1 else 0 } } }.singleOrNull()
+    }
+
     private fun chooseFrom(some: List<Person>, then: (Person) -> Turn): Turn {
         waiting = Waiting.ForWho(some, then)
         return ask(say.whichOne(some.map { it.name }))
@@ -430,6 +491,8 @@ class Dialog(
     private fun missed(question: String?): Turn {
         misses++
         if (misses >= 3) return done(say.giveUp)
+        // The second time, an example helps more than being asked the same again.
+        if (misses == 2 && question == null) return ask("${say.didntCatch} ${say.tryThis(people().all.firstOrNull()?.name)}")
         return ask(if (question == null) say.didntCatch else "${say.didntCatch} $question")
     }
 
@@ -447,9 +510,13 @@ class Dialog(
 
         val wishes = setOf("necesito", "quiero", "extrano", "busco", "a", "con", "donde", "esta", "i", "need", "want")
         val corrections = setOf("no", "mejor", "espera", "espere", "perdon", "quise", "decir", "digo", "era", "es", "wait", "sorry", "i", "meant")
-        val rewrite = setOf("cambialo", "cambielo", "cambia", "cambiar", "corrigelo", "corrijalo", "de nuevo", "change it")
+        val rewrite = setOf("cambialo", "cambielo", "cambia", "cambiar", "corrigelo", "corrijalo", "cambiale", "cambiarlo", "otra vez", "borralo", "borrelo", "de nuevo", "change it")
         val extra = Regex("^(?:y )?(?:(?:agrega|agregale|agregue|agreguele|anade|anadele|add)(?: tambien)?|(?:ponle |pongale |dile |digale )?tambien|and also|also)(?: que| that)? ")
-        val callHint = Regex("\\b(?:llam|marc|habl|comunic|telefon|call|phone|se cayo|enferm|hospital)")
+        val because = setOf("que", "porque", "para", "pues", "y", "because", "so", "and")
+        val ordinals = listOf(setOf("primero", "primera", "primer", "uno", "first", "1"), setOf("segundo", "segunda", "dos", "second", "2"),
+            setOf("tercero", "tercera", "tres", "third", "3"))
+        val familyHint = Regex("\\b(?:donde (?:esta|anda)|como (?:esta|sigue|le va)|where is|wheres|how is|hows)\\b|^(?:busca|buscame|busqueme|find) (?:a )?")
+        val callHint = Regex("\\b(?:llam|marc|habl|comunic|telefon|call|phone|veng|venir|viene|visit|se cayo|enferm|hospital)")
         val messageHint = Regex("\\b(?:mensaj|escrib|dile|digale|avis|mand|text|messag|recado)")
         val clitics = setOf("no", "me", "te", "le", "les", "nos", "lo", "la", "los", "las", "se", "ya")
         val wishVerbs = setOf("llame", "venga", "vengan", "traiga", "traigan", "compre", "pase", "pasen", "vaya", "haga", "diga", "mande",

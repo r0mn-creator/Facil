@@ -6,6 +6,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.speech.tts.TextToSpeech
+import android.util.Log
 import android.speech.tts.UtteranceProgressListener
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
@@ -97,7 +98,9 @@ class Mouth(private val context: Context, private val pack: Pack, private val sc
             var total = 0
             track.play()
             for (s in text.split(sentence).filter { it.isNotBlank() }) {
+                val began = System.nanoTime()
                 val a = tts.generate(s, 0, rate).samples + FloatArray(hz / 5)
+                if (BuildConfig.DEBUG) Log.d("Facil", "%.1f s of voice in %d ms".format(a.size / hz.toFloat(), (System.nanoTime() - began) / 1_000_000))
                 var at = 0
                 while (at < a.size && isActive) at += track.write(a, at, minOf(hz / 10, a.size - at), AudioTrack.WRITE_BLOCKING).also { if (it < 0) return@withContext }
                 total += at

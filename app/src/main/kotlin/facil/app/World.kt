@@ -98,10 +98,13 @@ class World(private val context: Context) {
         val pm = context.packageManager
         val found = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
             .distinctBy { it.activityInfo.packageName }.filter { it.activityInfo.packageName != context.packageName }
-            .map { App(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
+            .map {
+                val id = it.activityInfo.packageName
+                App(id, if (id == "com.android.settings") s.phoneSet else it.loadLabel(pm).toString())
+            }
         val first = listOf("com.google.android.youtube", "com.whatsapp", "com.facebook.katana")
         (found + own).sortedWith(compareByDescending<App> { store.timesOpened(it.id) }
-            .thenBy { first.indexOf(it.id).let { i -> if (i < 0) if ('.' in it.id) 9 else 3 else i } }.thenBy { it.name.lowercase() })
+            .thenBy { first.indexOf(it.id).let { i -> if (i < 0) if (!it.own) 9 else 3 else i } }.thenBy { it.name.lowercase() })
     }
 
     /** Newest first. */

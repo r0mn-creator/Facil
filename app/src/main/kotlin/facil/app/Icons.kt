@@ -42,6 +42,9 @@ object Icons {
     val next = icon(
         Shape("M8 4l8 8-8 8", 4f),
     )
+    val back = icon(
+        Shape("M20 12H5M11 5l-7 7 7 7", 3.6f),
+    )
     val prev = icon(
         Shape("M16 4l-8 8 8 8", 4f),
     )

@@ -68,6 +68,7 @@ sealed interface Command {
     data object Faster : Command
     data object Repeat : Command
     data object Home : Command
+    data object Back : Command
     data object WhatCanISay : Command
     data object Hello : Command
     data object HowAreYou : Command

@@ -73,12 +73,12 @@ fun Brain.Now() = when (at) {
     At.SETTINGS -> SettingsScreen()
 }
 
-/** Home and Talk, in the same place on every screen. */
+/** Back, Home and Talk, in the same place on every screen. */
 @Composable
-private fun Brain.Bar(extra: (@Composable RowScope.() -> Unit)? = null) = Line(Modifier.height(25.u)) {
+private fun Brain.Bar() = Line(Modifier.height(25.u)) {
+    Key(s.back, Icons.back, Modifier.weight(1f).fillMaxHeight(), size = 9, iconSize = 12, tall = true, lines = 1) { back() }
     Key(s.home, Icons.home, Modifier.weight(1f).fillMaxHeight(), size = 9, iconSize = 12, tall = true, lines = 1) { home() }
-    extra?.invoke(this)
-    Key(s.talk, Icons.mic, Modifier.weight(1.45f).fillMaxHeight(), Kind.STRONG, 9, 12, tall = true, lines = 1) { talk() }
+    Key(s.talk, Icons.mic, Modifier.weight(1.2f).fillMaxHeight(), Kind.STRONG, 9, 12, tall = true, lines = 1) { talk() }
 }
 
 /** A row button: icon over a word. */
@@ -124,7 +124,7 @@ private fun Brain.HomeScreen() {
     val fresh = news.size
     val family = people.filter { it.family }.ifEmpty { people }.take(4)
     val clock: Piece = {
-        Line(Modifier.height(29.u)) {
+        Line(Modifier.height(35.u)) {
             Column(Modifier.weight(1f)) {
                 Words(time(t.toLocalTime()).substringBefore(' '), 23, Modifier, align = TextAlign.Start, lines = 1)
                 Words(t.format(DateTimeFormatter.ofPattern(s.pick("EEEE d", "EEEE d"), words(lang))), 7.6, Modifier, align = TextAlign.Start, lines = 1)
@@ -262,8 +262,8 @@ private fun Brain.EditScreen() {
         { if (!typing) Key(s.isFamily, if (d.family) Icons.tick else Icons.add, Modifier.height(18.u), if (d.family) Kind.MAIN else Kind.LINE, 8.4, 10, lines = 1) { draft = d.copy(family = !d.family) } },
         {
             Line(Modifier.height(22.u)) {
-                if (d.id != null && !typing) Small(s.del, Icons.cross, Kind.STOP) { deleteDraft() }
-                else Small(s.cancel, Icons.prev) { who?.takeIf { d.id != null }?.let { open(it) } ?: openBook() }
+                Small(s.back, Icons.back) { back() }
+                if (d.id != null && !typing) Small(if (sure) s.delSure else s.del, Icons.cross, Kind.STOP) { deleteDraft() }
                 Small(s.save, Icons.tick, Kind.GO) { saveDraft() }
             }
         })
@@ -377,6 +377,7 @@ private fun Brain.ConvScreen() {
                     Words(if (m.mine) s.you else c.name, 10.5, colour = paint.main, align = TextAlign.Start, lines = 1)
                     Words(moment(m.date), 6.6, align = TextAlign.Start, lines = 1)
                 }
+                Key("", Icons.phone, Modifier.width(24.u).fillMaxHeight(), Kind.GO, iconSize = 13, small = s.call) { call(c) }
             }
         },
         {
@@ -393,7 +394,7 @@ private fun Brain.ConvScreen() {
                 if (index < all.lastIndex) Small(s.newer, Icons.next) { turnPage(1) }
             }
         },
-        { Bar { Key("", Icons.phone, Modifier.weight(.6f).fillMaxHeight(), Kind.GO, iconSize = 13, small = s.call) { call(c) } } })
+        { Bar() })
 }
 
 @Composable
@@ -454,9 +455,10 @@ private fun Brain.TalkScreen() {
         },
         {
             if (!typing) Line(Modifier.height(27.u)) {
+                Key(ts.back, Icons.back, Modifier.weight(1f).fillMaxHeight(), size = 9, iconSize = 12, tall = true, lines = 1) { back() }
                 Key(ts.home, Icons.home, Modifier.weight(1f).fillMaxHeight(), size = 9, iconSize = 12, tall = true, lines = 1) { home() }
                 val swell by animateFloatAsState(if (on) 1f + level * .5f else 1f, label = "")
-                Key(if (on) ts.hearing else ts.talk, null, Modifier.weight(1.45f).fillMaxHeight(), if (on) Kind.MAIN else Kind.STRONG, 9, tall = true, lines = 1,
+                Key(if (on) ts.hearing else ts.talk, null, Modifier.weight(1.2f).fillMaxHeight(), if (on) Kind.MAIN else Kind.STRONG, 9, tall = true, lines = 1,
                     before = { Draw(Icons.mic, 12, if (on) paint.on else paint.main, Modifier.graphicsLayer { scaleX = swell; scaleY = swell }) }) { listen() }
             }
         })
@@ -502,8 +504,8 @@ private fun Brain.MedScreen() {
             }
         },
         { Key(s.took, Icons.tick, Modifier.weight(.6f), Kind.GO, 14) { took() } },
-        { Key(s.medLater, null, Modifier.weight(.34f), lines = 1) { later() } },
-        { if (!due) Key(s.del, null, Modifier.weight(.24f), Kind.STOP, 8, lines = 1) { deleteMed() } })
+        { if (due) Key(s.medLater, null, Modifier.weight(.34f), lines = 1) { later() } else Key(if (sure) s.delSure else s.del, null, Modifier.weight(.24f), Kind.STOP, 8, lines = 1) { deleteMed() } },
+        { if (!due) Bar() })
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -526,7 +528,7 @@ private fun Brain.MedAddScreen() {
         },
         {
             Line(if (typing) Modifier.height(22.u) else Modifier.weight(.35f)) {
-                Small(s.cancel, Icons.cross) { openMeds() }
+                Small(s.back, Icons.back) { back() }
                 Small(s.save, Icons.tick, Kind.GO) { saveMed() }
             }
         })
@@ -588,7 +590,7 @@ private fun Brain.AppsScreen() {
 private fun Brain.LightScreen() = Box(Modifier.fillMaxSize().background(Color.White)) {
     Screen(emptySet(),
         { Spacer(Modifier.weight(1f)) },
-        { Key(s.lightOff, null, Modifier.weight(.5f), Kind.BLACK, 14) { home() } })
+        { Key(s.lightOff, null, Modifier.weight(.5f), Kind.BLACK, 14) { back() } })
 }
 
 @Composable

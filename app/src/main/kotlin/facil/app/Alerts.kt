@@ -14,6 +14,9 @@ object Alerts {
     const val MED = 2
     const val TEXT = 3
 
+    /** Fácil is on screen and tells her itself, so Android's banner would only cover its words. */
+    var onScreen = false
+
     fun open(context: Context, what: String, id: String) = Intent(context, MainActivity::class.java)
         .setAction(what).putExtra("id", id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
@@ -32,9 +35,11 @@ object Alerts {
 
     private fun pick(c: Context, es: String, en: String) = if (Store(c).lang == Lang.EN) en else es
 
-    private fun show(c: Context, id: Int, channel: String, channelName: String, title: String, intent: Intent, wake: Boolean, quiet: Boolean = false) {
+    private fun show(c: Context, id: Int, kind: String, channelName: String, title: String, intent: Intent, wake: Boolean, quiet: Boolean = false) {
         val nm = c.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(channel, channelName, NotificationManager.IMPORTANCE_HIGH).apply {
+        val channel = if (onScreen) "$kind.here" else kind
+        val level = if (onScreen) NotificationManager.IMPORTANCE_DEFAULT else NotificationManager.IMPORTANCE_HIGH
+        nm.createNotificationChannel(NotificationChannel(channel, channelName, level).apply {
             // Android already rings for calls.
             if (quiet) setSound(null, null)
         })

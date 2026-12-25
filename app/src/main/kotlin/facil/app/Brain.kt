@@ -104,6 +104,9 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
         private set
     var index by mutableIntStateOf(0)
         private set
+    /** She touched delete once, and the button now asks if she means it. */
+    var sure by mutableStateOf(false)
+        private set
     /** Pieces of the setup already done: home, phone, messages. */
     var roles by mutableStateOf(listOf(false, false, false))
         private set
@@ -193,23 +196,66 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
     /** Screens on which something new may take over. */
     private val idle = setOf(At.HOME, At.BOOK, At.PERSON, At.MSGS, At.MEDS, At.APPS, At.SETTINGS, At.PHOTOS, At.SENT)
 
+    /** A place she came through, with what it was showing. */
+    private class Step(val at: At, val who: Contact?, val page: Int = 0, val index: Int = 0)
+
+    /** Screens to come back to. The others are over once she leaves them. */
+    private val places = setOf(At.BOOK, At.PERSON, At.DIAL, At.MSGS, At.CONV, At.MEDS, At.APPS, At.SETTINGS, At.PHOTOS)
+    private val trail = ArrayDeque<Step>()
+    private var here = Step(at, null)
+
     private fun go(to: At) {
+        if (at in places && at != to) trail.addLast(Step(at, here.who, page, index))
+        // Coming round to a screen again is not a step further from home.
+        trail.indexOfFirst { it.at == to }.let { if (it >= 0) while (trail.size > it) trail.removeLast() }
+        if (to == At.HOME) trail.clear()
         timer?.cancel()
         ears.stop()
         mouth.hush()
         if (at == At.LIGHT && to != At.LIGHT) torch(false)
         page = 0
+        sure = false
         at = to
+        here = Step(to, who)
     }
 
     private fun say(text: String, l: Lang = lang, then: () -> Unit = {}) = mouth.say(text, l, rate, then)
 
     fun home() { dialog.reset(); go(At.HOME) }
 
-    /** The back gesture, and the home button of the phone. */
+    /** Deleting takes two touches: the first only asks. */
+    private fun certain(): Boolean {
+        if (sure) return true
+        sure = true
+        say(s.askDelete)
+        return false
+    }
+
+    /** One step back: the button on every screen and the back gesture of the phone. */
     fun back() {
-        if (at in setOf(At.LANG, At.SETUP, At.HOME, At.CALLING, At.INCOMING)) return
-        if (at == At.HELP) cancelHelp() else home()
+        when (at) {
+            At.LANG, At.HOME, At.CALLING, At.INCOMING -> return
+            At.SETUP -> return go(At.LANG)
+            At.HELP -> return cancelHelp()
+            At.MED -> if (due) return later()
+            else -> if (page > 0 && at != At.PHOTOS) { mouth.hush(); page--; return }
+        }
+        dialog.reset()
+        val to = trail.lastOrNull() ?: return home()
+        who = to.who
+        // Leaving a place on the way back must not add it to the way again.
+        at = At.SENT
+        go(to.at)
+        page = to.page
+        index = to.index
+        when (at) {
+            At.BOOK -> say(s.who)
+            At.PERSON -> say(who?.name.orEmpty())
+            At.MSGS -> say(s.msgs)
+            At.MEDS -> say(s.meds)
+            At.APPS -> say(s.appsT)
+            else -> Unit
+        }
     }
 
     fun more(by: Int = 1) { page += by }
@@ -315,6 +361,7 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
 
     fun deleteDraft() {
         val id = draft?.id ?: return
+        if (!certain()) return
         viewModelScope.launch {
             withContext(Dispatchers.IO) { runCatching { book.delete(id) } }
             people = people.filter { it.id != id }
@@ -511,7 +558,7 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
 
     fun took() { med?.let(::take); go(At.MEDS); say("${s.taken}.") }
     fun later() { Alerts.clear(app, Alerts.MED); go(if (due) At.HOME else At.MEDS) }
-    fun deleteMed() { med?.let { m -> change(meds.filter { it.id != m.id }) }; go(At.MEDS) }
+    fun deleteMed() { if (!certain()) return; med?.let { m -> change(meds.filter { it.id != m.id }) }; go(At.MEDS) }
 
     private fun ringMed(id: Int) {
         val m = meds.find { it.id == id } ?: return
@@ -678,6 +725,8 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
             Command.Slower -> { rate = (rate - .15f).coerceAtLeast(.55f); store.rate = rate; tell(say.slower, l) }
             Command.Faster -> { rate = (rate + .15f).coerceAtMost(1.3f); store.rate = rate; tell(say.faster, l) }
             Command.Home -> home()
+            // Said while talking, it means back from the screen she was on before.
+            Command.Back -> { if (at == At.TALK && trail.isNotEmpty()) back(); back() }
             Command.WhoCalled -> missed?.let {
                 if (it.id.isNotEmpty()) dialog.lastCaller = it.person
                 tell(say.called(if (it.id.isEmpty()) spaced(it.number) else it.name), l)

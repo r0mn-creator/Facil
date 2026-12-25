@@ -1,7 +1,10 @@
 package facil.voice
 
 /** An app she can open. [id] is its package name, or the launcher's own name for one of its screens. */
-data class App(val id: String, val name: String, val aliases: List<String> = emptyList())
+data class App(val id: String, val name: String, val aliases: List<String> = emptyList()) {
+    /** A screen of the launcher, not a package. */
+    val own get() = '.' !in id
+}
 
 class Apps(val all: List<App>) {
 
@@ -15,6 +18,8 @@ class Apps(val all: List<App>) {
         val heard = joined(words)
 
         fun those(test: (App) -> Boolean) = all.filter(test).takeIf { it.isNotEmpty() }
+            // The launcher's own camera, photos and settings come before others of the same name.
+            ?.let { some -> some.filter { it.own }.takeIf { it.size == 1 } ?: some }
         those { app -> labels(app).any { joined(it) == heard } }?.let { return Found(it, true) }
         those { app -> nicknames[app.id].orEmpty().any { joined(split(it)) == heard } }?.let { return Found(it, true) }
         those { app -> labels(app).any { it.containsAll(words) } }?.let { return Found(it, true) }

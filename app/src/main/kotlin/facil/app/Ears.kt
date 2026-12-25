@@ -8,6 +8,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Bundle
+import android.util.Log
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -33,6 +34,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.sqrt
 
 /**
@@ -89,6 +92,7 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
     }
 
     private suspend fun guess(audio: FloatArray): List<String> = loading.withLock {
+        val began = System.nanoTime()
         coroutineScope {
             models.map { m ->
                 async(Dispatchers.Default) {
@@ -98,12 +102,15 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
                     m.getResult(s).text.trim().also { s.release() }
                 }
             }.awaitAll()
-        }.filter { it.isNotEmpty() }.distinct()
+        }.filter { it.isNotEmpty() }.distinct().also {
+            if (BuildConfig.DEBUG) Log.d("Facil", "%.1f s of speech in %d ms: %s".format(audio.size / RATE.toFloat(), (System.nanoTime() - began) / 1_000_000, it))
+        }
     }
 
     /** The sentence, or null if nobody spoke. */
     @SuppressLint("MissingPermission")
     private suspend fun record(): FloatArray? = withContext(Dispatchers.IO) {
+        recorded()?.let { return@withContext it }
         val vad = Vad(context.assets, VadModelConfig(SileroVadModelConfig("silero_vad.onnx", threshold = .45f,
             minSilenceDuration = PAUSE, minSpeechDuration = .15f, windowSize = WINDOW, maxSpeechDuration = LONGEST), sampleRate = RATE, numThreads = 1))
         val size = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), RATE)
@@ -135,6 +142,13 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
             mic.release()
             vad.release()
         }
+    }
+
+    /** For testing without speaking: 16-bit sound put in mic.raw is heard once in place of the microphone. */
+    private fun recorded(): FloatArray? = File(context.filesDir, "mic.raw").takeIf { BuildConfig.DEBUG && it.exists() }?.let { f ->
+        val b = ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        f.delete()
+        FloatArray(b.remaining()) { b.get(it) / 32768f }
     }
 
     private fun recogniser(dir: File) = OfflineRecognizer(null, OfflineRecognizerConfig(

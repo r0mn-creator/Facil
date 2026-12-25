@@ -143,6 +143,7 @@ class VoiceTest {
         does(Command.TookMedicine, "Ya las tomé", "ya me tomé las pastillas", "I took them")
         does(Command.AskMedicine, "¿Ya tomé mis pastillas?", "did I take my pills")
         does(Command.Louder, "más fuerte", "no te oigo", "louder")
+        does(Command.Back, "atrás", "regresa", "para atrás", "go back", "back")
         does(Command.Repeat, "repite", "otra vez")
         does(Command.WhatCanISay, "¿Qué puedo decir?")
     }
@@ -437,5 +438,11 @@ class VoiceTest {
         val t = d.hear(listOf("Ay guil bi der sun", "I will be there soon"))
         assertEquals(Lang.ES, t.lang)
         assertTrue(t.say!!.contains("I will be there soon"))
+    }
+
+    @Test fun theLaunchersOwnScreensComeFirst() {
+        val apps = Apps(listOf(App("com.android.settings", "Phone settings"), App("com.x.camera", "Camera"), App("settings", "Ajustes", listOf("Settings")), App("camera", "Cámara", listOf("Camera"))))
+        for ((said, id) in listOf("settings" to "settings", "la cámara" to "camera", "phone settings" to "com.android.settings"))
+            assertEquals(listOf(id), apps.find(Words.of(said)).apps.map { it.id })
     }
 }

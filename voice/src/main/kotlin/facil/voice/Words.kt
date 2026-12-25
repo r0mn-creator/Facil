@@ -25,10 +25,13 @@ class Words(val list: List<Word>) {
 
     companion object {
         fun of(text: String) = Words(
-            text.trim().split(Regex("\\s+")).map { Word(it, fold(it)) }.filter { it.key.isNotEmpty() }
+            text.trim().split(Regex("\\s+")).map { w -> Word(w, fold(w).let { misheard[it] ?: it }) }.filter { it.key.isNotEmpty() }
         )
     }
 }
+
+/** Words the recogniser always spells its own way. */
+private val misheard = mapOf("leme" to "leeme", "lemelo" to "leemelo", "lemelos" to "leemelos")
 
 private val marks = Regex("\\p{Mn}+")
 private val notWord = Regex("[^a-z0-9:]")

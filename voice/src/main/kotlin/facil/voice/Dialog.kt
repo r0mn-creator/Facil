@@ -13,8 +13,8 @@ sealed interface Action {
     data class OpenApp(val app: App) : Action
     /** Looks for [what] in whatever plays videos or music. */
     data class Play(val what: String) : Action
-    /** A question to look up and read the answer to. */
-    data class Ask(val question: String) : Action
+    /** A question for the internet. With a [topic], "what is" or "who was", the answer can be read out. */
+    data class Ask(val question: String, val topic: String? = null) : Action
     /** Shows and reads out the number, one digit at a time. */
     data class TellNumber(val person: Person) : Action
     /** Opens a new page of the phone book with the name filled in. */
@@ -88,18 +88,23 @@ class Dialog(
 
     fun reset() { waiting = null; misses = 0 }
 
+    /** The guess the last answer was based on, to show her what was understood. */
+    var understood = ""
+        private set
+
     fun hear(text: String, phone: Phone = Phone.IDLE) = hear(listOf(text), phone)
 
     /** [guesses] are what the recogniser thinks was said, most likely first. */
     fun hear(guesses: List<String>, phone: Phone = Phone.IDLE): Turn {
         val before = waiting
         val text = choose(guesses.filter { it.isNotBlank() }.ifEmpty { listOf("") }, phone)
+        understood = text.ifEmpty { guesses.firstOrNull().orEmpty() }
         // Dictated words are hers, so only a plain "cancela" or "ayuda" is taken out of them.
         val heard = if (before is Waiting.ForBody || before is Waiting.ForTask) Grammar.parse(text) else parse(text)
         // The answer comes in the language of the question. Dictated words never switch it:
         // a message in English for a grandson does not mean the talk is in English now.
         if (before !is Waiting.ForBody && before !is Waiting.ForTask) {
-            (heard.lang ?: Tongue.of(text).takeIf { heard.command == Unknown && before == null })?.let { lang = it }
+            (heard.lang ?: Tongue.of(text).takeIf { heard.command == Unknown && before == null && agreed(it, guesses) })?.let { lang = it }
         }
         val turn = when {
             phone == Phone.RINGING -> whileRinging(text, heard.command)
@@ -111,6 +116,18 @@ class Dialog(
         return turn
     }
 
+    /** Leaving for a web page is a big step for someone who cannot see it well, so she is asked first,
+     *  unless she [asked] for a search. */
+    private fun lookUp(question: Words, asked: Boolean): Turn {
+        val about = topic.find(question.key)?.let { question.from(it.range.last + 1).raw().trim('?', '.', ' ') }
+        if (!about.isNullOrEmpty()) return done(say.lookingUp, Action.Ask(question.raw(), about))
+        if (asked) return done(say.lookingUp, Action.Ask(question.raw()))
+        return confirm(say.shallISearch, { done(say.lookingUp, Action.Ask(question.raw())) })
+    }
+
+    /** One ear hearing English in a mumble is not enough to start answering in English. */
+    private fun agreed(lang: Lang?, guesses: List<String>) = guesses.count { Tongue.of(it) == lang } * 2 >= guesses.size
+
     /** "Ver" or "pon" with something that is no app was never about apps. */
     private fun parse(text: String): Heard {
         val heard = Grammar.parse(text)
@@ -118,9 +135,18 @@ class Dialog(
         return when {
             c is Open && c.loose && apps().find(c.app).apps.isEmpty() -> Hints.find(Words.of(text))
             c is Play && apps().find(c.what).sure -> Heard(Open(c.what), heard.lang)
-            c == Unknown || c is Ask -> Hints.find(Words.of(text)).takeIf { it.command != Unknown } ?: heard
+            c == Unknown || c is Ask -> Hints.find(Words.of(text)).takeIf { it.command != Unknown } ?: nearly(text) ?: heard
             else -> heard
         }
+    }
+
+    /** One word on its own, heard a letter or two wrong: "cuelda" for "cuelga". */
+    private fun nearly(text: String): Heard? {
+        val said = Words.of(text)
+        if (said.list.size <= 3) mumbledHelp.forEach { (sound, word) -> if (sound.matches(said.key.replace(" ", ""))) return Grammar.parse(word) }
+        val word = said.list.singleOrNull()?.key ?: return null
+        val best = alone.map { it to distance(word, it) }.filter { (w, d) -> d <= if (w.length < 7) 1 else 2 }.minByOrNull { it.second }
+        return best?.let { Grammar.parse(it.first) }
     }
 
     /** Picks the guess that makes sense here, such as the one naming a real contact. */
@@ -128,16 +154,23 @@ class Dialog(
         val w = waiting
         if (guesses.size == 1) return guesses[0]
         // One guess may come from a Spanish ear and the other from an English one: the right one reads like its language.
-        if (phone == Phone.IDLE && (w is Waiting.ForBody || w is Waiting.ForTask)) return guesses.maxBy(::fluency)
+        if (phone == Phone.IDLE && (w is Waiting.ForBody || w is Waiting.ForTask)) return guesses.maxWith(compareBy(::fluency, { support(it, guesses) }))
+        guesses.filter { parse(it).command == Help }.let { if (it.size * 2 >= guesses.size) return it.first() }
         if (w is Waiting.ForYes || phone == Phone.RINGING) {
             val answers = guesses.mapNotNull { yesNo(it) }.distinct()
             // "Sí" and "no" both heard: better to ask again than to guess.
             if (answers.size > 1) return ""
         }
-        return guesses.maxWith(compareBy({ score(it, w) }, ::fluency))
+        return guesses.maxWith(compareBy({ score(it, w) }, ::fluency, { support(it, guesses) }))
     }
 
     private fun fluency(text: String) = maxOf(Tongue.share(text, Lang.ES), Tongue.share(text, Lang.EN))
+
+    /** How far the other guesses bear this one out, so a word only one of them heard loses. */
+    private fun support(text: String, guesses: List<String>): Double {
+        val all = guesses.map(Words::of)
+        return Words.of(text).list.map { w -> all.count { w.key in it } }.average()
+    }
 
     private fun score(text: String, w: Waiting?): Int {
         fun who(words: Words, pool: People) = when (val f = pool.find(words)) {
@@ -250,7 +283,7 @@ class Dialog(
                 else confirm(say.putOn(c.who.raw()), { done(say.playing(c.who.raw()), Action.Play(c.who.raw())) })
             }
             // "¿Dónde está mi hija?" is about the family, not the world.
-            is Ask -> guess(Words.of(text), onlyFamily = true) ?: done(say.lookingUp, Action.Ask(c.question.raw()))
+            is Ask -> guess(Words.of(text), onlyFamily = true) ?: lookUp(c.question, asked = c.question.key != Words.of(text).key)
             is AskNumber -> resolve(c.who, say.whoAgain) { done(null, Action.TellNumber(it)) }
             is AddPerson -> c.name.raw().trimEnd('.').replaceFirstChar { it.uppercase() }.let { done(say.adding(it), Action.AddPerson(it)) }
             WhoIsIt -> done(say.nobodyCalling)
@@ -513,6 +546,21 @@ class Dialog(
     private val say get() = if (lang == Lang.ES) Spanish else English
 
     private companion object {
+        val topic = Regex("^(?:(?:sabes|dime|digame|me puedes decir|me dices) )?(?:que (?:es|son|significa)|quien (?:es|fue|era)|(?:cuentame|platicame|hablame) (?:de|sobre)|" +
+            "(?:do you know |tell me )?(?:(?:what|who) (?:is|was|are|were)|whats|whos)|tell me about) (?:(?:el|la|los|las|un|una|the|an|a) )?(?=.)")
+
+        /** Orders people give in a single word. */
+        /** A cry for help as the recogniser writes it when it is short, weak or slurred: "en yuda", "sokoro", "hell".
+         *  Taking too much for one costs a tap on Cancel; missing one could cost far more. */
+        val mumbledHelp = listOf(
+            Regex("(?:en|an|a)?(?:n|y|ll|ri|h)?[aeiouy]{0,3}[uy]da+(?:da)?(?:me)?") to "ayuda",
+            Regex("[st][eo](?:c|k|qu)o(?:rr?|d|l)o(?:rr?o)?") to "socorro",
+            Regex("hel[lp]?(?:me)?") to "help",
+        )
+
+        val alone = listOf("cuelga", "contesta", "regresa", "ayuda", "cancela", "repite", "inicio", "mensajes", "medicinas", "ajustes", "contactos",
+            "answer", "cancel", "repeat", "messages", "settings", "contacts")
+
         fun Words.dropWhile(test: (String) -> Boolean) = Words(list.dropWhile { test(it.key) })
 
         val wishes = setOf("necesito", "quiero", "extrano", "busco", "a", "con", "donde", "esta", "i", "need", "want")

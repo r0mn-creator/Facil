@@ -94,10 +94,14 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
     private suspend fun guess(audio: FloatArray): List<String> = loading.withLock {
         val began = System.nanoTime()
         coroutineScope {
-            models.map { m ->
+            // Each ear listens twice, once with a moment of silence in front: short phrases come out
+            // different, and what one hearing loses the other often gets.
+            val late = FloatArray(RATE / 4) + audio
+            val (spanish, both) = models
+            listOf(spanish to audio, both to late, spanish to late, both to audio).map { (m, sound) ->
                 async(Dispatchers.Default) {
                     val s = m.createStream()
-                    s.acceptWaveform(audio, RATE)
+                    s.acceptWaveform(sound, RATE)
                     m.decode(s)
                     m.getResult(s).text.trim().also { s.release() }
                 }

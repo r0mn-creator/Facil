@@ -659,8 +659,9 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
 
     private fun hear(guesses: List<String>) {
         ears.stop()
-        heard = guesses.first()
-        turn(dialog.hear(guesses))
+        val t = dialog.hear(guesses)
+        heard = dialog.understood
+        turn(t)
     }
 
     private fun turn(t: Turn) { talkLang = t.lang; if (t.action != null) act(t.action!!, t.say, t.lang) else ask(t) }
@@ -692,7 +693,7 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
             }
             is Action.OpenApp -> open(a.app, words, l)
             is Action.Play -> { go(At.HOME); say(words.orEmpty(), l) { play(a.what) } }
-            is Action.Ask -> { go(At.HOME); say(words.orEmpty(), l) { launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://duckduckgo.com/?q=" + Uri.encode(a.question)))) } }
+            is Action.Ask -> if (a.topic != null) find(phrases(l).noAnswer, l) { world.encyclopedia(a.topic!!, l)?.let { (title, text) -> phrases(l).reads(title, text) } } else { go(At.HOME); say(words.orEmpty(), l) { launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://duckduckgo.com/?q=" + Uri.encode(a.question)))) } }
             is Action.TellNumber -> contact(a.person)?.number.orEmpty().let {
                 tell(if (it.isEmpty()) Strings(l).noNumber else Strings(l).numberOf(a.person.name, spaced(it)), l)
             }
@@ -755,8 +756,14 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
     /** For answers that take a moment. Nothing is said if she has moved on by then. */
     private fun lookUp(failed: String, l: Lang, find: suspend () -> String?) {
         if (!app.may(ACCESS_COARSE_LOCATION)) { hands?.ask(listOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)) { if (app.may(ACCESS_COARSE_LOCATION)) lookUp(failed, l, find) }; return }
+        find(failed, l, find)
+    }
+
+    private fun phrases(l: Lang) = if (l == Lang.ES) facil.voice.Spanish else facil.voice.English
+
+    private fun find(failed: String, l: Lang, look: suspend () -> String?) {
         tell(Strings(l).looking, l)
-        timer = viewModelScope.launch { val found = find(); if (at == At.TALK) tell(found ?: failed, l) }
+        timer = viewModelScope.launch { val found = look(); if (at == At.TALK) tell(found ?: failed, l) }
     }
 
     @Suppress("DEPRECATION")

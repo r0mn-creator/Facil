@@ -49,7 +49,7 @@ class Apps(val all: List<App>) {
 
         /** What people call well-known apps, whatever the app calls itself. */
         val nicknames = mapOf(
-            "com.google.android.youtube" to listOf("yutub", "yutube", "yutu", "videos", "ver videos"),
+            "com.google.android.youtube" to listOf("yutub", "yutube", "yutu", "yo tube", "yo tuve", "you too", "youtu", "videos", "ver videos"),
             "com.whatsapp" to listOf("wasap", "guasap", "whats", "wats"),
             "com.facebook.katana" to listOf("feis", "feisbuk", "face"),
             "com.google.android.apps.photos" to listOf("fotos", "photos", "galeria", "gallery", "retratos"),

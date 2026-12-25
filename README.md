@@ -6,7 +6,8 @@ para personas que ya no ven bien.
 **A phone you run by talking to it.** Huge words, few buttons and a Spanish-first voice
 assistant, for people who are losing their sight.
 
-> 🚧 Early work. The voice engine is written and tested; there is no app to install yet.
+> 🚧 Early work. The app runs on phones and can be built from here, but there is no release yet
+> and it has not been tried by enough people to be relied on.
 
 ## What you can say
 
@@ -27,18 +28,38 @@ assistant, for people who are losing their sight.
 | ¿Quién me llamó? | Who called me? |
 | Está muy oscuro | Turn on the light |
 | Háblame más fuerte | Louder |
+| ¿Quién fue Benito Juárez? | Who was Abraham Lincoln? |
+| Atrás | Go back |
 | Huele a gas | I smell gas |
 | Ayuda / Me caí | Help / I fell |
 
 ## How it behaves
 
-- Spanish is the default. The first start offers Español, then English, and both are understood afterwards.
+- Spanish is the default. The first start offers Español, then English. Afterwards it answers in whichever of the two it is spoken to.
 - A message is always read back before it is sent.
 - A name it is not sure about is never dialled without asking.
+- Deleting anything takes two answers.
+- A question it cannot answer is only taken to the browser after a yes.
 - After three misses it stops asking instead of trapping anyone in a loop.
 
 Fácil is not an emergency service. Asking for help contacts family, so it should not be
 anyone's only way to get help.
+
+## Messages
+
+Fácil reads and sends text messages next to the phone's own messaging app, which keeps
+picture messages and group chats. That app still shows its own banners, so turn its pop-ups
+off in the phone's notification settings.
+
+## What leaves the phone
+
+Speech is recognised and spoken on the phone itself, once the voices have been downloaded
+(about 325 MB). There is no account and nothing is collected. The internet is used only for:
+
+- the weather: an approximate location goes to [Open-Meteo](https://open-meteo.com)
+- "who was" and "what is": the topic goes to Wikipedia
+- other questions, after a yes: the browser opens DuckDuckGo
+- help: family members get a text message with the location
 
 ## Building
 
@@ -48,6 +69,17 @@ anyone's only way to get help.
 ./gradlew :voice:test
 ```
 
+The app itself, one APK per processor type in `app/build/outputs/apk/debug/`:
+
+```
+./gradlew :app:assembleDebug
+```
+
 ## Licence
 
-Apache 2.0. See [LICENSE](LICENSE).
+The source is Apache 2.0. See [LICENSE](LICENSE).
+
+Speech uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0), whose library contains
+[espeak-ng](https://github.com/espeak-ng/espeak-ng) (GPL 3.0), so a built APK has to be passed on under the
+GPL's terms. The downloaded voices have licences of their own. The typeface is
+[Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/).

@@ -30,6 +30,9 @@ interface Phrases {
     val sorryUnwell: String
     val keepCompany: String
     val lookingUp: String
+    val shallISearch: String
+    val noAnswer: String
+    fun reads(title: String, text: String): String
     val jokes: List<String>
     fun playing(what: String): String
     fun putOn(what: String): String
@@ -90,6 +93,9 @@ object Spanish : Phrases {
     override val sorryUnwell = "Lo siento mucho. ¿Quiere que llame a su familia?"
     override val keepCompany = "Aquí estoy con usted. ¿Quiere llamar a alguien?"
     override val lookingUp = "Déjeme buscarlo."
+    override val shallISearch = "Eso no lo sé. ¿Se lo busco en internet?"
+    override val noAnswer = "No encontré la respuesta."
+    override fun reads(title: String, text: String) = "Encontré esto en Wikipedia, sobre $title. $text"
     override val jokes = listOf("¿Qué le dijo un pez a otro pez? Nada.", "¿Por qué está triste el libro de matemáticas? Porque tiene muchos problemas.",
         "¿Qué hace una abeja en el gimnasio? ¡Zumba!")
     override fun playing(what: String) = "Buscando $what."
@@ -163,6 +169,9 @@ object English : Phrases {
     override val sorryUnwell = "I'm so sorry. Do you want me to call your family?"
     override val keepCompany = "I'm here with you. Do you want to call someone?"
     override val lookingUp = "Let me look it up."
+    override val shallISearch = "I don't know that. Should I look it up on the internet?"
+    override val noAnswer = "I couldn't find the answer."
+    override fun reads(title: String, text: String) = "I found this on Wikipedia, about $title. $text"
     override val jokes = listOf("What do you call a fish with no eyes? A fsh.", "Why is the maths book sad? It has too many problems.",
         "What do you call a sleeping bull? A bulldozer.")
     override fun playing(what: String) = "Looking for $what."

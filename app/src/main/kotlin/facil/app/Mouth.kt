@@ -98,6 +98,7 @@ class Mouth(private val context: Context, private val pack: Pack, private val sc
             var total = 0
             track.play()
             for (s in text.split(sentence).filter { it.isNotBlank() }) {
+                if (!isActive) break
                 val began = System.nanoTime()
                 val a = tts.generate(s, 0, rate).samples + FloatArray(hz / 5)
                 if (BuildConfig.DEBUG) Log.d("Facil", "%.1f s of voice in %d ms".format(a.size / hz.toFloat(), (System.nanoTime() - began) / 1_000_000))

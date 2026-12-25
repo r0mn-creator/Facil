@@ -160,7 +160,7 @@ object Grammar {
 
         // Everything else.
         val tell = "(?:(?:me )?(?:dime|digame|dices|dice|das|da|puedes decir|puede decir|puedes dar|sabes|decir) )?"
-        es(Time, "^$tell(?:que hora es|que horas son|la hora|que hora tienes)$")
+        es(Time, "^$tell(?:(?:.{1,3} )?hora es|que horas son|la hora|que hora tienes)$")
         es(Tomorrow, "^${tell}que dia es manana$")
         es(Date, "^$tell(?:que dia es(?: hoy)?|a (?:que|cuanto|como) (?:dia )?estamos(?: hoy)?|que fecha es(?: hoy)?|la fecha|(?:en )?que mes (?:es|estamos))$")
         es(Year, "^$tell(?:en )?que ano (?:es|estamos)$")
@@ -179,7 +179,7 @@ object Grammar {
         es(Back, "^(?:regresa|regresar|regresate|vuelve|volver|(?:pantalla|pagina) anterior)$")
         es(Home, "^(?:inicio|(?:ir|ve|vaya|vuelve|regresa|regresar)(?: al?)?(?: inicio| casa| principio)?)$")
         es(WhatCanISay, "^(?:que (?:puedo|le puedo|te puedo) (?:decir|pedir)|que (?:puedes|puede|sabes) hacer|que le digo|que digo|no se que hacer|que hago|me puedes ayudar|me puede ayudar|puedes ayudarme|puede ayudarme|no entiendo nada|no le entiendo a esto|comandos|que puedo hacer|ayuda(?:me)? con (?:el telefono|esto|la tableta)|ayudeme con (?:el telefono|esto|la tableta)|como funciona(?: esto)?|no se que decir)$")
-        es(Cancel, "^(?:cancela|cancelar|cancele|cancelalo|olvidalo|olvidelo|para|pare|detente|dejalo|dejelo|nada|ya no|callate|silencio|dejalo asi|ningun[oa]|ninguno de (?:ellos|esos))$")
+        es(Cancel, "^no (?:cancela|cancelalo|olvidalo|olvidelo|dejalo|dejelo|nada|ya no)$|^(?:cancela|cancelar|cancele|cancelalo|olvidalo|olvidelo|para|pare|detente|dejalo|dejelo|nada|ya no|callate|silencio|dejalo asi|ningun[oa]|ninguno de (?:ellos|esos))$")
         es(Yes, "^(?:si|claro|claro que si|correcto|esta bien|eso es|eso|asi es|asi esta bien|mandalo|mandelo|mandaselo|envialo|envielo|(?:esta|asi) muy bien|esta perfecto|perfecto|orale|sale|va|bueno si|asi mero|dale|andale|por supuesto|si si|si mandalo|si mandelo|si senor|si senorita|esa|ese)$")
         es(No, "^(?:no|no no|no gracias|incorrecto|asi no|no es|asi no es|no era eso|eso no|asi no era|borralo|borrelo|no lo mandes|no lo mande)$")
         es(Thanks, "^(?:muchas |muchisimas |mil )?gracias(?: .{1,12})?$|^(?:muy bien|que bueno|que dios te bendiga|dios te bendiga)$")
@@ -202,7 +202,7 @@ object Grammar {
         en(Back, "^(?:go |take me )?back(?: one)?$")
         en(Home, "^(?:go )?home$")
         en(WhatCanISay, "^what can (?:i say|you do)$")
-        en(Cancel, "^(?:cancel|stop|never mind|nevermind|forget it)$")
+        en(Cancel, "^(?:no )?(?:cancel|cancel it|stop|never mind|nevermind|forget it)$")
         en(Yes, "^(?:yes|yeah|yep|sure|ok|okay|correct|thats right|send it|yes send it)$")
         en(No, "^(?:nope|wrong|dont send it|no thank you|no thanks)$")
         en(Thanks, "^thank(?:s| you)(?: very much| so much)?$")

@@ -61,12 +61,9 @@ class World(private val context: Context) {
         return withContext(Dispatchers.IO) {
             runCatching {
                 val f = Locale.getDefault().country == "US"
-                val c = URL("https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f".format(Locale.US, at.latitude, at.longitude) +
+                val o = fetch("https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f".format(Locale.US, at.latitude, at.longitude) +
                     "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
-                    "&forecast_days=1&timezone=auto" + if (f) "&temperature_unit=fahrenheit" else "").openConnection() as HttpURLConnection
-                c.connectTimeout = 8000
-                c.readTimeout = 8000
-                val o = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                    "&forecast_days=1&timezone=auto" + if (f) "&temperature_unit=fahrenheit" else "")
                 val d = o.getJSONObject("daily")
                 fun day(k: String) = d.getJSONArray(k).optDouble(0, 0.0).roundToInt()
                 val now = o.getJSONObject("current")
@@ -74,6 +71,27 @@ class World(private val context: Context) {
                     day("temperature_2m_max"), day("temperature_2m_min"), day("precipitation_probability_max"))
             }.getOrNull()
         }
+    }
+
+    /** The title and first sentences of the Wikipedia page that best fits [topic]. */
+    suspend fun encyclopedia(topic: String, l: Lang): Pair<String, String>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val o = fetch("https://${if (l == Lang.ES) "es" else "en"}.wikipedia.org/w/api.php?action=query&generator=search&gsrlimit=1&prop=extracts" +
+                "&exintro=1&explaintext=1&exsentences=2&format=json&formatversion=2&gsrsearch=" + Uri.encode(topic))
+            val page = o.getJSONObject("query").getJSONArray("pages").getJSONObject(0)
+            // Dates and spellings in brackets are for the eye; read aloud they only get in the way.
+            val text = page.getString("extract").replace(Regex("\\s*\\([^()]*\\)"), "").replace("\u200b", "").trim()
+                .lineSequence().first().split(Regex("(?<=[.!?»])\\s+(?=\\p{Lu})")).let { s -> if (s[0].length > 200) s[0] else s.take(2).joinToString(" ") }
+            (page.getString("title") to text).takeIf { text.isNotEmpty() }
+        }.getOrNull()
+    }
+
+    private fun fetch(url: String): JSONObject {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 8000
+        c.readTimeout = 8000
+        c.setRequestProperty("User-Agent", "Facil/${BuildConfig.VERSION_NAME} (https://github.com/r0mn-creator/Facil)")
+        return JSONObject(c.inputStream.bufferedReader().use { it.readText() })
     }
 
     private fun sky(code: Int, s: Strings) = when (code) {

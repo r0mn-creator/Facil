@@ -379,7 +379,11 @@ class VoiceTest {
         assertEquals(Action.Play("Pedro Infante"), robust().hear("abre YouTube y pon a Pedro Infante").action)
         assertTrue(robust().hear("ponme a José José").say!!.contains("José José"))
         assertEquals("photos", (robust().hear("quiero ver las fotos de mis nietos").action as Action.OpenApp).app.id)
-        assertEquals(Action.Ask("quién es el presidente"), robust().hear("quién es el presidente").action)
+        assertEquals(Action.Ask("quién es el presidente", "presidente"), robust().hear("quién es el presidente").action)
+        assertEquals(Action.Ask("¿Quién fue Benito Juárez?", "Benito Juárez"), robust().hear("¿Quién fue Benito Juárez?").action)
+        robust().let { assertTrue(it.hear("cómo se hace el flan").listen); assertEquals(Action.Ask("cómo se hace el flan"), it.hear("sí").action) }
+        assertFalse(robust().hear("search for cheap flights").listen)
+        robust().let { it.hear(listOf("cómo se hace el fn", "Coómo se hace el flan", "Como se hace el plan", "cómo se hace el flan?")); assertEquals("cómo se hace el flan?", it.understood) }
         assertTrue(robust().hear("qué año es").say!!.contains("2026"))
     }
 
@@ -444,5 +448,29 @@ class VoiceTest {
         val apps = Apps(listOf(App("com.android.settings", "Phone settings"), App("com.x.camera", "Camera"), App("settings", "Ajustes", listOf("Settings")), App("camera", "Cámara", listOf("Camera"))))
         for ((said, id) in listOf("settings" to "settings", "la cámara" to "camera", "phone settings" to "com.android.settings"))
             assertEquals(listOf(id), apps.find(Words.of(said)).apps.map { it.id })
+    }
+
+    /** What the ears really made of short phrases. */
+    @Test fun hearsAMumbledCryForHelp() {
+        for (h in listOf("En Yuda", "En Uda.", "Enyda", "En ayudada.", "Enriuda", "Sokoro", "Secodo", "socorroró", "Hell", "Hel me"))
+            assertTrue(h, robust().hear(h).action is Action.StartHelp)
+        for (h in listOf("duda", "anda", "viuda", "nada", "hello", "todo", "sin duda", "Aída", "Yolanda", "Yadira"))
+            assertFalse(h, robust().hear(h).action is Action.StartHelp)
+    }
+
+    @Test fun forgivesWhatIsHeardALittleWrong() {
+        val d = withApps()
+        fun hear(vararg heard: String) = d.reset().let { d.lang = Lang.ES; d.hear(heard.toList()) }
+        assertEquals(d.reset().let { d.hear("¿Qué hora es?").say }, hear("G hora es", "é hora es").say)
+        assertEquals(youtube, (hear("Abre yo tube", "abreé yo tube").action as Action.OpenApp).app)
+        assertEquals(youtube, (hear("Open New Too", "Open you too").action as Action.OpenApp).app)
+        assertEquals(Lang.ES, hear("Medgresa", "Ba it is so", "Tegresa", "glesa").lang)
+        assertEquals(Action.EndCall, d.hear(listOf("Cuelda", "Cuelda"), Phone.IN_CALL).action)
+        for ((ask, no) in listOf("dile a Carlos que ya voy" to "No, cancélalo", "tell Carlos I am coming" to "No, cancel it")) {
+            assertTrue(hear(ask).listen)
+            assertFalse(d.hear(no).listen)
+        }
+        hear("message de carlos se", "What time is it")
+        assertEquals("What time is it", d.understood)
     }
 }

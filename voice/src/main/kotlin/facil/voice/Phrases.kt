@@ -9,6 +9,7 @@ interface Phrases {
     val whoToWrite: String
     val whoseMessages: String
     val whoAgain: String
+    val whichApp: String
     val answerIt: String
     val nobodyCalling: String
     val noMissedCalls: String
@@ -35,6 +36,9 @@ interface Phrases {
     fun didYouMean(name: String): String
     fun whichOne(names: List<String>): String
     fun dontKnow(said: String): String
+    fun opening(name: String): String
+    fun openIt(name: String): String
+    fun noSuchApp(said: String): String
     fun time(at: LocalDateTime): String
     fun today(day: LocalDateTime): String
     fun tomorrow(day: LocalDateTime): String
@@ -51,6 +55,7 @@ object Spanish : Phrases {
     override val whoToWrite = "¿A quién le quiere escribir?"
     override val whoseMessages = "¿De quién?"
     override val whoAgain = "¿Me repite el nombre?"
+    override val whichApp = "¿Qué quiere abrir?"
     override val answerIt = "¿Quiere contestar? Diga sí o no."
     override val nobodyCalling = "Nadie está llamando."
     override val noMissedCalls = "No tiene llamadas perdidas."
@@ -60,7 +65,7 @@ object Spanish : Phrases {
     override val giveUp = "No le pude entender. Toque Hablar para intentar otra vez."
     override val sayItAgain = "Está bien. Dígame el mensaje otra vez."
     override val nothingToRepeat = "Todavía no he dicho nada."
-    override val examples = "Puede decir: llama a, y un nombre. Lee mis mensajes. Dile a, un nombre, y el mensaje. Recuérdame, y a qué hora. O diga: ayuda. ¿Qué necesita?"
+    override val examples = "Puede decir: llama a, y un nombre. Lee mis mensajes. Dile a, un nombre, y el mensaje. Recuérdame, y a qué hora. Abre, y una aplicación. O diga: ayuda. ¿Qué necesita?"
     override val whatToRemember = "¿Qué quiere que le recuerde?"
     override val whatTime = "¿A qué hora?"
     override val willRemind = "Listo. Yo le aviso."
@@ -77,6 +82,9 @@ object Spanish : Phrases {
     override fun didYouMean(name: String) = "¿Quiso decir $name?"
     override fun whichOne(names: List<String>) = "¿Cuál: ${names.dropLast(1).joinToString(", ")} o ${names.last()}?"
     override fun dontKnow(said: String) = "No encuentro a $said. ¿Me repite el nombre?"
+    override fun opening(name: String) = "Abriendo $name."
+    override fun openIt(name: String) = "¿Abro $name?"
+    override fun noSuchApp(said: String) = "No tengo $said. ¿Quiere ver sus aplicaciones?"
     override fun time(at: LocalDateTime) = (if (at.hour % 12 == 1) "Es " else "Son ") + clock(at) + "."
     override fun today(day: LocalDateTime) = "Hoy es ${date(day)}."
     override fun tomorrow(day: LocalDateTime) = "Mañana es ${date(day)}."
@@ -105,6 +113,7 @@ object English : Phrases {
     override val whoToWrite = "Who do you want to write to?"
     override val whoseMessages = "From whom?"
     override val whoAgain = "Please say the name again."
+    override val whichApp = "What do you want to open?"
     override val answerIt = "Do you want to answer? Say yes or no."
     override val nobodyCalling = "Nobody is calling."
     override val noMissedCalls = "You have no missed calls."
@@ -114,7 +123,7 @@ object English : Phrases {
     override val giveUp = "I couldn't understand. Touch Talk to try again."
     override val sayItAgain = "Okay. Tell me the message again."
     override val nothingToRepeat = "I haven't said anything yet."
-    override val examples = "You can say: call, and a name. Read my messages. Tell, a name, and the message. Remind me, and the time. Or say: help. What do you need?"
+    override val examples = "You can say: call, and a name. Read my messages. Tell, a name, and the message. Remind me, and the time. Open, and an app. Or say: help. What do you need?"
     override val whatToRemember = "What should I remind you about?"
     override val whatTime = "At what time?"
     override val willRemind = "Done. I'll let you know."
@@ -131,6 +140,9 @@ object English : Phrases {
     override fun didYouMean(name: String) = "Did you mean $name?"
     override fun whichOne(names: List<String>) = "Which one: ${names.dropLast(1).joinToString(", ")} or ${names.last()}?"
     override fun dontKnow(said: String) = "I can't find $said. Please say the name again."
+    override fun opening(name: String) = "Opening $name."
+    override fun openIt(name: String) = "Should I open $name?"
+    override fun noSuchApp(said: String) = "I don't have $said. Do you want to see your apps?"
     override fun time(at: LocalDateTime) = "It's ${clock(at)}."
     override fun today(day: LocalDateTime) = "Today is ${date(day)}."
     override fun tomorrow(day: LocalDateTime) = "Tomorrow is ${date(day)}."

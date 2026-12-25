@@ -58,7 +58,7 @@ object Grammar {
         esFree("^$ES_ASK$ES_REPLY(?: (?:al|el|ese|este) mensaje)?(?: que)? (?<body>.+)$") { w, m -> Reply(w.group(m, "body")) }
 
         val esFrom = "(?: (?:de|del) (?<who>.+))?"
-        es("^$ES_ASK(?:lee|leer|lea|leas|leeme|leame|leerme|escuchar|oir|revisa|revisar|dime|digame|ver|checa|checar)(?: los| mis| el| mi| ultimo| nuevos| ultimos| un)* mensajes?(?: nuevos?)?$esFrom$") { w, m -> ReadMessages(w.group(m, "who")) }
+        es("^$ES_ASK(?:lee|leer|lea|leas|leeme|leame|leerme|escuchar|oir|revisa|revisar|dime|digame|ver|checa|checar|abre|abrir|abra|abreme|abrame)(?: los| mis| el| mi| ultimo| nuevos| ultimos| un)* mensajes?(?: nuevos?)?$esFrom$") { w, m -> ReadMessages(w.group(m, "who")) }
         es("^(?:tengo|hay|llego|llegaron)(?: algun| algunos| un)?(?: mensajes?)(?: nuevos?)?$esFrom$") { w, m -> ReadMessages(w.group(m, "who")) }
         es(ReadMessages(none), "^(?:quien (?:me )?(?:escribio|ha escrito|mando(?: un)? mensajes?)|que me (?:escribieron|mandaron)|(?:mis )?mensajes|(?:que dice|que decia)(?: el| ese)? mensaje|(?:$ES_ASK)(?:leelo|lealo|leerlo|leemelo|leamelo)|(?:hay|tengo)(?: algo| algun)? (?:nuevo|recado)|(?:alguien )?me (?:escribio|escribieron)(?: alguien)?)$")
         es("^(?:que|ya) (?:me )?(?:dijo|dice|escribio|mando|contesto) (?<who>.+)$") { w, m -> ReadMessages(w.group(m, "who")) }
@@ -71,7 +71,7 @@ object Grammar {
         enFree("^$EN_ASK(?:send|write)(?: a| an)?(?: text| message| text message)(?: to (?<who>.+?))?(?: (?:that says|saying|that) (?<body>.+))?$", ::send)
         en(Answer, "^(?:answer|answer it|pick up|hello|accept|(?:answer|pick up)(?: the)? (?:phone|call))$")
         enFree("^(?:reply|respond|answer)(?: the| that)?(?: message)?(?: (?:that|saying))? (?<body>.+)$") { w, m -> Reply(w.group(m, "body")) }
-        en("^$EN_ASK(?:read|check|hear)(?: me)?(?: my| the| new| last)* messages?(?: from (?<who>.+))?$") { w, m -> ReadMessages(w.group(m, "who")) }
+        en("^$EN_ASK(?:read|check|hear|open)(?: me)?(?: my| the| new| last)* messages?(?: from (?<who>.+))?$") { w, m -> ReadMessages(w.group(m, "who")) }
         en(ReadMessages(none), "^(?:(?:do i have|any)(?: any| new)* messages?|who (?:texted|wrote)(?: me)?|read it)$")
 
         // Reminders.
@@ -169,6 +169,16 @@ object Grammar {
         en(Thanks, "^thank(?:s| you)(?: very much| so much)?$")
         en(HowAreYou, "^how are you(?: today)?$")
         en(Hello, "^(?:hi|good (?:morning|afternoon|evening|night)|are you there)$")
+
+        // Apps come last, so "pon la luz" and "ver a María" keep their own meaning.
+        es(ShowApps, "^$ES_ASK(?:(?:abre|abrir|abra|abreme|abrame|ver|muestra|muestrame|muestreme|ensename|enseneme|dime|digame) )?(?:(?:las|mis|todas|otras|que) )*(?:aplicaciones|apps|programas)(?: (?:tengo|hay))?$")
+        en(ShowApps, "^$EN_ASK(?:(?:open|show me|show|see) )?(?:(?:the|my|all|other|what|which) )*apps(?: do i have)?$")
+        es("^$ES_ASK(?:abre|abrir|abra|abras|abreme|abrame|abrirme|abremelo)(?: (?<app>.+))?$") { w, m -> Open(w.group(m, "app")) }
+        en("^$EN_ASK(?:open|open up|launch)(?: (?<app>.+))?$") { w, m -> Open(w.group(m, "app")) }
+        es("^$ES_ASK(?:pon|ponme|pongame|poner|inicia|usar|ver|ir a|ve a|vaya a|entrar a|entra a|entre a|metete a|muestrame|muestreme|ensename|enseneme) (?<app>.+)$") { w, m ->
+            Open(w.group(m, "app"), loose = true)
+        }
+        en("^$EN_ASK(?:start|play|put on|go to|show me|show|see|watch|use) (?<app>.+)$") { w, m -> Open(w.group(m, "app"), loose = true) }
     }
 
     /** Marks a reminder that is an alarm clock rather than something to do. */

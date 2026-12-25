@@ -10,6 +10,7 @@ sealed interface Action {
     data class SendMessage(val person: Person, val text: String) : Action
     data class ReadMessages(val from: Person?) : Action
     data class Remind(val text: String, val at: LocalDateTime, val daily: Boolean) : Action
+    data class OpenApp(val app: App) : Action
     data object AnswerCall : Action
     data object EndCall : Action
     /** Starts the countdown that calls family, or the emergency services if [emergency]. */
@@ -32,11 +33,13 @@ class Dialog(
     private val people: () -> People,
     var lang: Lang = Lang.ES,
     private val now: () -> LocalDateTime = LocalDateTime::now,
+    private val apps: () -> Apps = { Apps(emptyList()) },
 ) {
     private sealed interface Waiting {
         /** Needs a person; [then] carries on once there is one. */
         data class ForWho(val choices: List<Person>?, val then: (Person) -> Turn) : Waiting
         data class ForBody(val person: Person) : Waiting
+        data class ForApp(val choices: List<App>?) : Waiting
         data class ForTime(val what: Words, val daily: Boolean) : Waiting
         data class ForTask(val at: LocalDateTime?, val daily: Boolean) : Waiting
         /** [change] handles "no, a Carlos" and returns null when it was not a correction. */
@@ -44,6 +47,9 @@ class Dialog(
     }
 
     private var waiting: Waiting? = null
+    /** True while a yes or no is expected, so the screen can show the two buttons. */
+    val wantsYesNo get() = waiting is Waiting.ForYes
+
     private var misses = 0
     private var lastSaid: String? = null
 
@@ -59,6 +65,17 @@ class Dialog(
     var lastCaller: Person? = null
         set(value) { field = value; if (value != null) about = value }
 
+    /** Lets the phone start a conversation: "Le escribió Ana. ¿Se lo leo?" */
+    fun offer(question: String, yes: () -> Turn): Turn {
+        lastSaid = question
+        return confirm(question, yes)
+    }
+
+    fun callTo(p: Person, video: Boolean = false) = call(p, video)
+
+    /** Asks for the message, as when "Contestar" is touched. */
+    fun writeTo(p: Person) = withBody(p, nothing).also { lastSaid = it.say }
+
     fun reset() { waiting = null; misses = 0 }
 
     fun hear(text: String, phone: Phone = Phone.IDLE) = hear(listOf(text), phone)
@@ -67,7 +84,7 @@ class Dialog(
     fun hear(guesses: List<String>, phone: Phone = Phone.IDLE): Turn {
         val before = waiting
         val text = choose(guesses.filter { it.isNotBlank() }.ifEmpty { listOf("") }, phone)
-        val heard = Grammar.parse(text)
+        val heard = parse(text)
         // Dictated words can come from either language, so they never switch it.
         if (before !is Waiting.ForBody && before !is Waiting.ForTask) heard.lang?.let { lang = it }
         val turn = when {
@@ -78,6 +95,13 @@ class Dialog(
         }
         if (turn.say != null) lastSaid = turn.say
         return turn
+    }
+
+    /** "Ver" or "pon" with something that is no app was never about apps. */
+    private fun parse(text: String): Heard {
+        val heard = Grammar.parse(text)
+        val c = heard.command
+        return if (c is Open && c.loose && apps().find(c.app).apps.isEmpty()) Heard(Unknown, null) else heard
     }
 
     /** Picks the guess that makes sense here, such as the one naming a real contact. */
@@ -99,13 +123,17 @@ class Dialog(
             is Who.NotFound -> 1
         }
         if (w is Waiting.ForWho) who(Grammar.trim(Words.of(text)), w.choices?.let(::People) ?: people()).let { if (it > 1) return it }
-        return when (val c = Grammar.parse(text).command) {
+        if (w is Waiting.ForApp) appScore(Grammar.trim(Words.of(text))).let { if (it > 1) return it }
+        return when (val c = parse(text).command) {
             Unknown -> if (yesNo(text) != null) 3 else 0
             is Call -> if (c.who.isEmpty) 2 else who(c.who, people())
             is Send -> if (c.who.isEmpty) 2 else who(c.who, people())
+            is Open -> if (c.app.isEmpty) 2 else appScore(c.app)
             else -> 4
         }
     }
+
+    private fun appScore(said: Words) = apps().find(said).let { if (it.apps.isEmpty()) 1 else if (it.sure) 4 else 2 }
 
     private fun yesNo(text: String): Boolean? {
         when (Grammar.parse(text).command) { Yes, Answer -> return true; No, HangUp -> return false; else -> {} }
@@ -150,6 +178,16 @@ class Dialog(
                     else -> run(c, text)
                 }
             }
+            is Waiting.ForApp -> {
+                val name = Grammar.trim(Words.of(text))
+                val pool = w.choices?.let(::Apps) ?: apps()
+                val found = pool.find(name)
+                when {
+                    found.sure || (c == Unknown && found.apps.isNotEmpty()) -> open(name, pool)
+                    c == Unknown -> missed(say.whichApp)
+                    else -> run(c, text)
+                }
+            }
             is Waiting.ForWho -> {
                 val pool = w.choices?.let(::People) ?: people()
                 val name = Grammar.trim(Words.of(text))
@@ -177,6 +215,7 @@ class Dialog(
                 if (c.from.isEmpty) done(null, Action.ReadMessages(null))
                 else resolve(c.from, say.whoseMessages) { done(null, Action.ReadMessages(it)) }
             is Remind -> When.find(c.said, now()).let { remind(it.what, it.at, it.daily) }
+            is Open -> open(c.app)
             Help -> done(null, Action.StartHelp())
             Emergency -> done(null, Action.StartHelp(emergency = true))
             // Nothing is ringing, so "contesta" means the last message.
@@ -204,6 +243,30 @@ class Dialog(
         return done(say.calling(p.name, video), Action.PlaceCall(p, video))
     }
 
+    private fun open(name: Words, pool: Apps = apps()): Turn {
+        waiting = null
+        if (name.isEmpty) return whichApp(null)
+        val found = pool.find(name)
+        val app = found.apps.singleOrNull()
+        return when {
+            found.apps.isEmpty() -> confirm(say.noSuchApp(name.raw()), { done(null, Action.Simple(ShowApps)) }, change = ::otherApp)
+            app == null -> whichApp(found.apps.take(3))
+            found.sure -> done(say.opening(app.name), Action.OpenApp(app))
+            else -> confirm(say.openIt(app.name), { done(say.opening(app.name), Action.OpenApp(app)) }, no = { whichApp(null) }, change = ::otherApp)
+        }
+    }
+
+    private fun whichApp(choices: List<App>?): Turn {
+        waiting = Waiting.ForApp(choices)
+        return ask(choices?.let { some -> say.whichOne(some.map { it.name }) } ?: say.whichApp)
+    }
+
+    /** "No, YouTube". */
+    private fun otherApp(said: Words): Turn? {
+        val rest = said.dropWhile { it in corrections }
+        return if (apps().find(rest).sure) open(rest) else null
+    }
+
     /**
      * A sentence no rule fits, but which names somebody: "este, a mi hija, que la quiero
      * llamar". Only ever asks; nothing is done without a yes.
@@ -212,6 +275,8 @@ class Dialog(
         val trimmed = Grammar.trim(said)
         val bare = (people().find(trimmed.dropWhile { it in wishes }) as? Who.Found)
             ?.takeIf { it.sure && it.wordsUsed == trimmed.dropWhile { k -> k in wishes }.list.size }?.person
+        val app = trimmed.dropWhile { it in wishes }
+        if (bare == null && apps().find(app).sure) return open(app)
         val named = bare ?: said.list.indices.firstNotNullOfOrNull { (people().find(said.drop(it)) as? Who.Found)?.takeIf { f -> f.sure }?.person } ?: return null
         return when {
             messageHint.containsMatchIn(said.key) -> confirm(say.writeTo(named.name), { withBody(named, nothing) })

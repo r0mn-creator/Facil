@@ -18,6 +18,8 @@ assistant, for people who are losing their sight.
 | Lee mis mensajes | Read my messages |
 | Dile a Ana que ya voy | Tell Ana I'm on my way |
 | Contéstale que sí | Reply yes |
+| Abre YouTube | Open YouTube |
+| Mis aplicaciones | Show me my apps |
 | ¿Qué hora es? | What time is it? |
 | Ya tomé mis pastillas | I took my pills |
 | Ayuda / Me caí | Help / I fell |

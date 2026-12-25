@@ -266,4 +266,52 @@ class VoiceTest {
         does(Command.LightOn, "prende la linterna")
         does(Command.WhoCalled, "quién me llamó")
     }
+
+    private val youtube = App("com.google.android.youtube", "YouTube")
+    private val whatsapp = App("com.whatsapp", "WhatsApp")
+    private val photos = App("com.google.android.apps.photos", "Google Fotos")
+    private val maps = App("com.google.android.apps.maps", "Google Maps")
+    private val camera = App("camera", "Cámara", listOf("Camera"))
+    private fun withApps() = Dialog({ people }, apps = { Apps(listOf(youtube, whatsapp, photos, maps, camera)) })
+
+    private fun opens(app: App, vararg said: String) = said.forEach {
+        assertEquals(it, Action.OpenApp(app), withApps().hear(it).action)
+    }
+
+    @Test fun opensApps() {
+        opens(youtube, "Abre YouTube", "ábreme you tube por favor", "quiero ver YouTube", "¿puedes abrir el yutub?", "pon YouTube",
+            "YouTube", "abre la aplicación de YouTube", "quiero ver videos", "métete a YouTube", "open YouTube", "please open YouTube", "I want to watch YouTube")
+        opens(whatsapp, "abre WhatsApp", "abre el guasap", "abre whats app")
+        opens(photos, "abre mis fotos", "quiero ver mis fotos", "enséñame las fotos", "show me my photos")
+        opens(camera, "abre la cámara", "open the camera")
+        assertEquals("Abriendo YouTube.", withApps().hear("abre YouTube").say)
+    }
+
+    @Test fun asksWhichApp() {
+        val d = withApps()
+        assertEquals("¿Qué quiere abrir?", d.hear("abre").say)
+        assertEquals(Action.OpenApp(youtube), d.hear("YouTube").action)
+        assertEquals("¿Cuál: Google Fotos o Google Maps?", d.hear("abre Google").say)
+        assertEquals(Action.OpenApp(maps), d.hear("Maps").action)
+        assertEquals("¿Abro YouTube?", d.hear("abre YouTuve X").say)
+        assertEquals(Action.OpenApp(youtube), d.hear("sí").action)
+        assertEquals("No tengo Netflix. ¿Quiere ver sus aplicaciones?", d.hear("abre Netflix").say)
+        assertEquals(Action.OpenApp(youtube), d.hear("no, YouTube").action)
+        d.hear("abre Netflix")
+        assertEquals(Action.Simple(Command.ShowApps), d.hear("sí").action)
+        assertEquals(Action.OpenApp(youtube), d.hear(listOf("abre yo tu", "abre YouTube")).action)
+        d.hear("abre")
+        assertEquals(Action.PlaceCall(maria, false), d.hear("llama a María").action)
+    }
+
+    @Test fun appsDoNotTakeOverOtherRequests() {
+        does(Command.ShowApps, "mis aplicaciones", "¿qué aplicaciones tengo?", "abre las aplicaciones", "show me my apps")
+        does(Command.LightOn, "pon la luz")
+        assertEquals(Action.PlaceCall(maria, true), withApps().hear("quiero ver a María").action)
+        assertEquals(Action.ReadMessages(null), withApps().hear("abre mis mensajes").action)
+        assertEquals("No le entendí.", withApps().hear("pon la mesa").say)
+        val d = withApps()
+        d.hear("dile a Ana")
+        assertEquals("Mensaje para Ana: Abre YouTube. ¿Lo mando?", d.hear("abre YouTube").say)
+    }
 }

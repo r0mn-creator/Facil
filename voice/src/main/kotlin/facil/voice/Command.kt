@@ -14,6 +14,9 @@ sealed interface Command {
     data class Reply(val body: Words) : Command
     data class ReadMessages(val from: Words) : Command
     data class Remind(val said: Words) : Command
+    /** [loose] when the verb could mean other things ("pon", "ver"), so it only counts if there is such an app. */
+    data class Open(val app: Words, val loose: Boolean = false) : Command
+    data object ShowApps : Command
     data object Answer : Command
     data object HangUp : Command
     data object WhoCalled : Command

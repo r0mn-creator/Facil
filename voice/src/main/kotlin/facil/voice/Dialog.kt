@@ -1,20 +1,24 @@
 package facil.voice
 
 import facil.voice.Command.*
+import java.time.LocalDateTime
 
-/** Something for the phone to do once she has been understood. */
+/** Something for the phone to do once the request is understood. */
 sealed interface Action {
     data class PlaceCall(val person: Person, val video: Boolean) : Action
+    data class DialNumber(val number: String) : Action
     data class SendMessage(val person: Person, val text: String) : Action
     data class ReadMessages(val from: Person?) : Action
+    data class Remind(val text: String, val at: LocalDateTime, val daily: Boolean) : Action
     data object AnswerCall : Action
     data object EndCall : Action
-    data object StartHelp : Action
-    /** Commands with no conversation, such as the time or the volume. */
+    /** Starts the countdown that calls family, or the emergency services if [emergency]. */
+    data class StartHelp(val emergency: Boolean = false) : Action
+    /** Things only the phone can do or knows, such as the volume or the battery. */
     data class Simple(val command: Command) : Action
 }
 
-/** [say] is spoken aloud; when [listen] is true the microphone opens again for her answer. */
+/** [say] is spoken aloud; when [listen] is true the microphone opens again for the answer. */
 data class Turn(val say: String?, val action: Action? = null, val listen: Boolean = false, val lang: Lang)
 
 /** What the phone is doing, because "sí" means "answer" while it rings. */
@@ -24,13 +28,19 @@ enum class Phone { IDLE, RINGING, IN_CALL }
  * Holds the conversation: asks for whatever is missing, and never sends a message or
  * dials an uncertain name without reading it back first.
  */
-class Dialog(private val people: () -> People, var lang: Lang = Lang.ES) {
-
+class Dialog(
+    private val people: () -> People,
+    var lang: Lang = Lang.ES,
+    private val now: () -> LocalDateTime = LocalDateTime::now,
+) {
     private sealed interface Waiting {
         /** Needs a person; [then] carries on once there is one. */
         data class ForWho(val choices: List<Person>?, val then: (Person) -> Turn) : Waiting
         data class ForBody(val person: Person) : Waiting
-        data class ForYes(val question: String, val yes: () -> Turn, val no: () -> Turn) : Waiting
+        data class ForTime(val what: Words, val daily: Boolean) : Waiting
+        data class ForTask(val at: LocalDateTime?, val daily: Boolean) : Waiting
+        /** [change] handles "no, a Carlos" and returns null when it was not a correction. */
+        data class ForYes(val question: String, val yes: () -> Turn, val no: () -> Turn, val change: (Words) -> Turn?) : Waiting
     }
 
     private var waiting: Waiting? = null
@@ -39,110 +49,272 @@ class Dialog(private val people: () -> People, var lang: Lang = Lang.ES) {
 
     /** Who wrote last, so "contéstale que sí" knows where to go. */
     var lastSender: Person? = null
+        set(value) { field = value; if (value != null) about = value }
+
+    /** Who was last talked about, for "llámala" and "dile que sí". */
+    var about: Person? = null
+
+    /** The last person called or who called, for "llama otra vez" and "regrésale la llamada". */
+    var lastCalled: Person? = null
+    var lastCaller: Person? = null
+        set(value) { field = value; if (value != null) about = value }
 
     fun reset() { waiting = null; misses = 0 }
 
-    fun hear(text: String, phone: Phone = Phone.IDLE): Turn {
-        val heard = Grammar.parse(text)
+    fun hear(text: String, phone: Phone = Phone.IDLE) = hear(listOf(text), phone)
+
+    /** [guesses] are what the recogniser thinks was said, most likely first. */
+    fun hear(guesses: List<String>, phone: Phone = Phone.IDLE): Turn {
         val before = waiting
-        // A dictated message can hold words from either language, so it never switches hers.
-        if (before !is Waiting.ForBody) heard.lang?.let { lang = it }
+        val text = choose(guesses.filter { it.isNotBlank() }.ifEmpty { listOf("") }, phone)
+        val heard = Grammar.parse(text)
+        // Dictated words can come from either language, so they never switch it.
+        if (before !is Waiting.ForBody && before !is Waiting.ForTask) heard.lang?.let { lang = it }
         val turn = when {
-            phone == Phone.RINGING -> whileRinging(heard.command)
+            phone == Phone.RINGING -> whileRinging(text, heard.command)
             phone == Phone.IN_CALL && heard.command in setOf(HangUp, Cancel) -> done(null, Action.EndCall)
             before != null -> answerTo(before, text, heard.command)
-            else -> run(heard.command)
+            else -> run(heard.command, text)
         }
         if (turn.say != null) lastSaid = turn.say
         return turn
     }
 
-    private fun whileRinging(c: Command): Turn = when (c) {
-        Answer, Yes -> done(null, Action.AnswerCall)
-        HangUp, No, Cancel -> done(null, Action.EndCall)
-        Help -> run(c)
+    /** Picks the guess that makes sense here, such as the one naming a real contact. */
+    private fun choose(guesses: List<String>, phone: Phone): String {
+        val w = waiting
+        if (guesses.size == 1 || (phone == Phone.IDLE && (w is Waiting.ForBody || w is Waiting.ForTask))) return guesses[0]
+        if (w is Waiting.ForYes || phone == Phone.RINGING) {
+            val answers = guesses.mapNotNull { yesNo(it) }.distinct()
+            // "Sí" and "no" both heard: better to ask again than to guess.
+            if (answers.size > 1) return ""
+        }
+        return guesses.maxBy { score(it, w) }
+    }
+
+    private fun score(text: String, w: Waiting?): Int {
+        fun who(words: Words, pool: People) = when (val f = pool.find(words)) {
+            is Who.Found -> if (f.sure) 4 else 2
+            is Who.Several -> 3
+            is Who.NotFound -> 1
+        }
+        if (w is Waiting.ForWho) who(Grammar.trim(Words.of(text)), w.choices?.let(::People) ?: people()).let { if (it > 1) return it }
+        return when (val c = Grammar.parse(text).command) {
+            Unknown -> if (yesNo(text) != null) 3 else 0
+            is Call -> if (c.who.isEmpty) 2 else who(c.who, people())
+            is Send -> if (c.who.isEmpty) 2 else who(c.who, people())
+            else -> 4
+        }
+    }
+
+    private fun yesNo(text: String): Boolean? {
+        when (Grammar.parse(text).command) { Yes, Answer -> return true; No, HangUp -> return false; else -> {} }
+        val w = Grammar.trim(Words.of(text))
+        return when (w.list.firstOrNull()?.key) {
+            "si", "claro", "yes", "andale", "dale" -> true.takeIf { w.list.size <= 4 && "no" !in w && "pero" !in w && "but" !in w }
+            "no" -> false.takeIf { w.list.size <= 3 }
+            else -> null
+        }
+    }
+
+    private fun whileRinging(text: String, c: Command): Turn = when {
+        c == Help || c == Emergency -> run(c, text)
+        c == Cancel || yesNo(text) == false -> done(null, Action.EndCall)
+        yesNo(text) == true -> done(null, Action.AnswerCall)
         else -> ask(say.answerIt)
     }
 
     private fun answerTo(w: Waiting, text: String, c: Command): Turn {
-        if (c == Help) return run(c)
+        if (c == Help || c == Emergency) {
+            // "Me caí" can be the very message being dictated, but a real fall matters more.
+            return run(c, text)
+        }
         if (c == Cancel) return done(say.cancelled)
         if (c == Repeat && lastSaid != null) return ask(lastSaid!!)
         return when (w) {
-            is Waiting.ForBody -> confirmMessage(w.person, Words.of(text))
-            is Waiting.ForYes -> when (c) {
-                Yes -> { waiting = null; w.yes() }
-                No -> { waiting = null; w.no() }
-                Unknown -> missed(w.question)
-                else -> run(c)
+            is Waiting.ForBody -> confirmMessage(w.person, bodyOnly(Words.of(text)))
+            is Waiting.ForTime -> {
+                val r = When.find(Words.of(timeLike(text)), now())
+                if (r.at == null) missed(say.whatTime) else confirmReminder(w.what, r.at, w.daily || r.daily)
+            }
+            is Waiting.ForTask -> remind(Words.of(text), w.at, w.daily)
+            is Waiting.ForYes -> {
+                val yes = yesNo(text)
+                // "No" may be followed by the correction: "no, a Carlos".
+                val changed = if (yes != true) w.change(Grammar.trimStart(Words.of(text))) else null
+                when {
+                    yes == true -> { waiting = null; w.yes() }
+                    changed != null -> changed
+                    yes == false -> { waiting = null; w.no() }
+                    c == Unknown -> missed(w.question)
+                    else -> run(c, text)
+                }
             }
             is Waiting.ForWho -> {
                 val pool = w.choices?.let(::People) ?: people()
-                when (val who = pool.find(Grammar.trim(Words.of(text)))) {
+                val name = Grammar.trim(Words.of(text))
+                when (val who = pool.find(name)) {
                     is Who.Found -> { waiting = null; withPerson(who, w.then) }
                     is Who.Several -> chooseFrom(who.people, w.then)
-                    is Who.NotFound -> if (c == Unknown) missed(say.whoAgain) else run(c)
+                    is Who.NotFound -> if (c == Unknown) missed(say.whoAgain) else run(c, text)
                 }
             }
         }
     }
 
-    private fun run(c: Command): Turn {
+    private fun run(c: Command, text: String): Turn {
         waiting = null
         misses = if (c == Unknown) misses else 0
         return when (c) {
-            is Call -> resolve(c.who, say.whoToCall, whole = true) { p ->
-                done(say.calling(p.name, c.video), Action.PlaceCall(p, c.video))
-            }
+            is Call -> resolve(c.who, say.whoToCall, whole = true) { call(it, c.video) }
+            CallThem -> about?.let { call(it, false) } ?: resolve(nothing, say.whoToCall) { call(it, false) }
+            Redial -> lastCalled?.let { call(it, false) } ?: resolve(nothing, say.whoToCall) { call(it, false) }
+            CallBack -> lastCaller?.let { call(it, false) } ?: done(say.noMissedCalls)
+            is Dial -> confirm(say.dialThis(c.number), { done(say.dialling, Action.DialNumber(c.number)) })
             is Send -> send(c)
-            is Reply -> {
-                val p = lastSender
-                when {
-                    p == null -> resolve(Words(emptyList()), say.whoToWrite) { withBody(it, c.body) }
-                    else -> withBody(p, c.body)
-                }
-            }
+            is Reply -> lastSender?.let { withBody(it, c.body) } ?: resolve(nothing, say.whoToWrite) { withBody(it, c.body) }
             is ReadMessages ->
                 if (c.from.isEmpty) done(null, Action.ReadMessages(null))
                 else resolve(c.from, say.whoseMessages) { done(null, Action.ReadMessages(it)) }
-            Help -> done(null, Action.StartHelp)
+            is Remind -> When.find(c.said, now()).let { remind(it.what, it.at, it.daily) }
+            Help -> done(null, Action.StartHelp())
+            Emergency -> done(null, Action.StartHelp(emergency = true))
             // Nothing is ringing, so "contesta" means the last message.
-            Answer -> lastSender?.let { withBody(it, Words(emptyList())) } ?: done(say.nobodyCalling)
+            Answer -> lastSender?.let { withBody(it, nothing) } ?: done(say.nobodyCalling)
             HangUp, Cancel, No -> done(say.cancelled)
-            Yes -> missed(null)
+            Time -> done(say.time(now()))
+            Date -> done(say.today(now()))
+            Tomorrow -> done(say.tomorrow(now().plusDays(1)))
+            Hello -> done(say.hello(now().hour)).copy(listen = true)
+            HowAreYou -> done(say.imWell).copy(listen = true)
+            Thanks -> done(say.welcome)
             Repeat -> done(lastSaid ?: say.nothingToRepeat)
-            WhatCanISay -> done(say.examples)
-            Unknown -> missed(null)
+            WhatCanISay -> done(say.examples).copy(listen = true)
+            Yes -> missed(null)
+            Unknown -> guess(Words.of(text)) ?: missed(null)
             else -> done(null, Action.Simple(c))
         }
     }
 
+    private val nothing = Words(emptyList())
+
+    private fun call(p: Person, video: Boolean): Turn {
+        about = p
+        lastCalled = p
+        return done(say.calling(p.name, video), Action.PlaceCall(p, video))
+    }
+
+    /**
+     * A sentence no rule fits, but which names somebody: "este, a mi hija, que la quiero
+     * llamar". Only ever asks; nothing is done without a yes.
+     */
+    private fun guess(said: Words): Turn? {
+        val trimmed = Grammar.trim(said)
+        val bare = (people().find(trimmed.dropWhile { it in wishes }) as? Who.Found)
+            ?.takeIf { it.sure && it.wordsUsed == trimmed.dropWhile { k -> k in wishes }.list.size }?.person
+        val named = bare ?: said.list.indices.firstNotNullOfOrNull { (people().find(said.drop(it)) as? Who.Found)?.takeIf { f -> f.sure }?.person } ?: return null
+        return when {
+            messageHint.containsMatchIn(said.key) -> confirm(say.writeTo(named.name), { withBody(named, nothing) })
+            bare != null || callHint.containsMatchIn(said.key) -> confirm(say.callThem(named.name), { call(named, false) })
+            else -> null
+        }
+    }
+
     private fun send(c: Send): Turn {
-        if (c.who.isEmpty) return resolve(c.who, say.whoToWrite) { withBody(it, c.body) }
+        fun shaped(body: Words) = if (c.question) asQuestion(body) else body
+        if (c.who.isEmpty) {
+            val p = about.takeIf { !c.body.isEmpty }
+            return if (p != null) withBody(p, shaped(c.body)) else resolve(c.who, say.whoToWrite) { withBody(it, shaped(c.body)) }
+        }
         val who = people().find(c.who)
         // "Escríbele a Ana ya voy": with no "que", the rest of the sentence is the message.
         val used = (who as? Who.Found)?.wordsUsed ?: (who as? Who.Several)?.wordsUsed ?: 0
-        val rest = c.who.drop(used)
+        var rest = c.who.drop(used)
+        // "A mi hija María": the second name is the same person, not the message.
+        if (who is Who.Found) rest = rest.drop(sameAgain(who.person, rest))
         val body = if (used == 0 || rest.isEmpty) c.body else joinBody(rest, c.body)
-        return handle(who) { withBody(it, body) }
+        return handle(who) { withBody(it, shaped(body)) }
     }
+
+    private fun sameAgain(p: Person, rest: Words): Int =
+        (People(listOf(p)).find(rest) as? Who.Found)?.takeIf { it.sure }?.wordsUsed ?: 0
 
     /** Puts back the "que" that split "Ana ya voy | que me esperes". */
     private fun joinBody(rest: Words, body: Words) =
-        if (body.isEmpty) rest else Words(rest.list + Word(if (lang == Lang.ES) "que" else "that", "que") + body.list)
+        if (body.isEmpty) rest else rest + Words(Word(if (lang == Lang.ES) "que" else "that", "que")) + body
+
+    /** "Si ya comió" becomes "¿Ya comió?". */
+    private fun asQuestion(body: Words): Words {
+        if (body.isEmpty) return body
+        val words = if (body.list[0].key in setOf("si", "if") && body.list.size > 1) body.drop(1).list else body.list
+        val text = Words(words).raw().trim('¿', '?', '.').replaceFirstChar { it.uppercase() }
+        return Words.of(if (lang == Lang.ES) "¿$text?" else "$text?")
+    }
+
+    /** Asked for the message, people often answer "dile que ya voy" instead of "ya voy". */
+    private fun bodyOnly(said: Words): Words {
+        val c = Grammar.parse(said.raw()).command
+        return if (c is Send && c.who.isEmpty && !c.body.isEmpty) c.body else said
+    }
 
     private fun withBody(p: Person, body: Words): Turn {
+        about = p
         if (!body.isEmpty) return confirmMessage(p, body)
         waiting = Waiting.ForBody(p)
         return ask(say.whatToSay(p.name))
     }
 
     private fun confirmMessage(p: Person, body: Words): Turn {
-        val text = body.raw().replaceFirstChar { it.uppercase() }
-        return confirm(say.sendThis(p.name, text), { done(say.sent(p.name), Action.SendMessage(p, text)) }) {
+        about = p
+        // "Que venga" is a wish and needs its "que"; "que ya voy" reads better without.
+        val verb = body.list.dropWhile { it.key in clitics }.firstOrNull()
+        // "Llegue" is a wish but "llegué" is not, and only the accent tells them apart.
+        val wish = verb != null && verb.key in wishVerbs && 'é' !in verb.raw
+        val text = (if (wish && lang == Lang.ES) "que ${body.raw()}" else body.raw()).trimEnd('.', ',').replaceFirstChar { it.uppercase() }
+        return confirm(say.sendThis(p.name, text), { done(say.sent(p.name), Action.SendMessage(p, text)) }, no = {
             waiting = Waiting.ForBody(p)
             ask(say.sayItAgain)
+        }) { changeMessage(p, Words.of(text), it) }
+    }
+
+    private fun changeMessage(p: Person, body: Words, said: Words): Turn? {
+        val rest = said.dropWhile { it in corrections }
+        val corrected = rest.list.size < said.list.size
+        extra.find(rest.key)?.let { return confirmMessage(p, Words.of(body.raw() + ",") + rest.from(it.range.last + 1)) }
+        if (rest.key in rewrite) { waiting = Waiting.ForBody(p); return ask(say.sayItAgain) }
+        val c = Grammar.parse(rest.raw()).command
+        if (c is Send) return if (c.who.isEmpty && !c.body.isEmpty) confirmMessage(p, c.body) else null
+        if (corrected || rest.list.firstOrNull()?.key in setOf("a", "para", "to")) {
+            val toward = rest.dropWhile { it == "para" || it == "es" }
+            val who = people().find(toward)
+            if (who is Who.Found && who.wordsUsed == toward.list.size) return withPerson(who) { confirmMessage(it, body) }
         }
+        return null
+    }
+
+    private fun remind(what: Words, at: LocalDateTime?, daily: Boolean): Turn = when {
+        what.isEmpty -> { waiting = Waiting.ForTask(at, daily); ask(say.whatToRemember) }
+        at == null -> { waiting = Waiting.ForTime(what, daily); ask(say.whatTime) }
+        else -> confirmReminder(what, at, daily)
+    }
+
+    private fun confirmReminder(what: Words, at: LocalDateTime, daily: Boolean): Turn {
+        val wake = what.list.first().key == Grammar.WAKE
+        val text = (if (wake) Words(what.list.take(1)) else what.dropWhile { it == "de" || it == "que" }).raw()
+        return confirm(say.remindThis(text, at, now(), daily, wake), { done(say.willRemind, Action.Remind(text, at, daily)) }, no = {
+            waiting = Waiting.ForTime(what, daily)
+            ask(say.whatTime)
+        }) { said ->
+            // "No, a las seis".
+            When.find(said, now()).at?.let { confirmReminder(what, it, daily) }
+        }
+    }
+
+    /** Asked "¿a qué hora?", an answer may be just "cinco" or "5:30". */
+    private fun timeLike(text: String): String {
+        val first = Words.of(text).list.firstOrNull()?.key ?: return text
+        return if (first in setOf("a", "en", "al", "at", "in", "manana", "tomorrow", "dentro")) text
+        else if (first == "las" || first == "la") "a $text" else if (lang == Lang.ES) "a las $text" else "at $text"
     }
 
     /** [whole]: the name should be all that was said, so leftover words make it uncertain. */
@@ -152,7 +324,11 @@ class Dialog(private val people: () -> People, var lang: Lang = Lang.ES) {
             return ask(question)
         }
         val found = people().find(who)
-        return handle(if (whole && found is Who.Found && found.wordsUsed < who.list.size) found.copy(sure = false) else found, then)
+        if (whole && found is Who.Found && found.wordsUsed < who.list.size) {
+            val rest = who.drop(found.wordsUsed)
+            if (sameAgain(found.person, rest) < rest.list.size) return handle(found.copy(sure = false), then)
+        }
+        return handle(found, then)
     }
 
     private fun handle(who: Who, then: (Person) -> Turn): Turn = when (who) {
@@ -160,15 +336,18 @@ class Dialog(private val people: () -> People, var lang: Lang = Lang.ES) {
         is Who.Several -> chooseFrom(who.people, then)
         is Who.NotFound -> {
             waiting = Waiting.ForWho(null, then)
-            ask(say.dontKnow(who.said))
+            ask(if (who.said.isBlank()) say.whoAgain else say.dontKnow(who.said))
         }
     }
 
     private fun withPerson(who: Who.Found, then: (Person) -> Turn): Turn =
         if (who.sure) then(who.person)
-        else confirm(say.didYouMean(who.person.name), { then(who.person) }) {
+        else confirm(say.didYouMean(who.person.name), { then(who.person) }, no = {
             waiting = Waiting.ForWho(null, then)
             ask(say.whoAgain)
+        }) { said ->
+            val rest = said.dropWhile { it in corrections }
+            (people().find(rest) as? Who.Found)?.takeIf { it.sure && it.wordsUsed == rest.list.size }?.let { then(it.person) }
         }
 
     private fun chooseFrom(some: List<Person>, then: (Person) -> Turn): Turn {
@@ -176,12 +355,13 @@ class Dialog(private val people: () -> People, var lang: Lang = Lang.ES) {
         return ask(say.whichOne(some.map { it.name }))
     }
 
-    private fun confirm(question: String, yes: () -> Turn, no: () -> Turn): Turn {
-        waiting = Waiting.ForYes(question, yes, no)
+    private fun confirm(question: String, yes: () -> Turn, no: () -> Turn = { done(say.cancelled) }, change: (Words) -> Turn? = { null }): Turn {
+        waiting = Waiting.ForYes(question, yes, no, change)
+        misses = 0
         return ask(question)
     }
 
-    /** After three misses it stops asking, rather than trapping her in a loop. */
+    /** After three misses it stops asking, rather than trapping anyone in a loop. */
     private fun missed(question: String?): Turn {
         misses++
         if (misses >= 3) return done(say.giveUp)
@@ -196,4 +376,19 @@ class Dialog(private val people: () -> People, var lang: Lang = Lang.ES) {
     }
 
     private val say get() = if (lang == Lang.ES) Spanish else English
+
+    private companion object {
+        fun Words.dropWhile(test: (String) -> Boolean) = Words(list.dropWhile { test(it.key) })
+
+        val wishes = setOf("necesito", "quiero", "extrano", "busco", "a", "con", "donde", "esta", "i", "need", "want")
+        val corrections = setOf("no", "mejor", "espera", "espere", "perdon", "quise", "decir", "digo", "era", "es", "wait", "sorry", "i", "meant")
+        val rewrite = setOf("cambialo", "cambielo", "cambia", "cambiar", "corrigelo", "corrijalo", "de nuevo", "change it")
+        val extra = Regex("^(?:y )?(?:(?:agrega|agregale|agregue|agreguele|anade|anadele|add)(?: tambien)?|(?:ponle |pongale |dile |digale )?tambien|and also|also)(?: que| that)? ")
+        val callHint = Regex("\\b(?:llam|marc|habl|comunic|telefon|call|phone|se cayo|enferm|hospital)")
+        val messageHint = Regex("\\b(?:mensaj|escrib|dile|digale|avis|mand|text|messag|recado)")
+        val clitics = setOf("no", "me", "te", "le", "les", "nos", "lo", "la", "los", "las", "se", "ya")
+        val wishVerbs = setOf("llame", "venga", "vengan", "traiga", "traigan", "compre", "pase", "pasen", "vaya", "haga", "diga", "mande",
+            "espere", "hable", "conteste", "cuide", "recoja", "ayude", "lleve", "ponga", "salga", "coma", "tome", "llegue", "deje",
+            "avise", "marque", "escriba", "visite", "abra", "cierre", "apure", "descanse", "maneje", "preocupe", "olvide")
+    }
 }

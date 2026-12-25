@@ -7,6 +7,8 @@ data class Word(val raw: String, val key: String)
 
 /** A sentence that can be matched by [key] while still giving back the original words. */
 class Words(val list: List<Word>) {
+    constructor(word: Word) : this(listOf(word))
+
     val key: String = list.joinToString(" ") { it.key }
 
     /** The original words from character [start] of [key] onwards. */
@@ -18,6 +20,8 @@ class Words(val list: List<Word>) {
     fun drop(n: Int) = Words(list.drop(n))
     fun raw(): String = list.joinToString(" ") { it.raw }
     val isEmpty get() = list.isEmpty()
+    operator fun plus(o: Words) = Words(list + o.list)
+    operator fun contains(key: String) = list.any { it.key == key }
 
     companion object {
         fun of(text: String) = Words(

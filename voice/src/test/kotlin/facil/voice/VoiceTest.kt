@@ -69,7 +69,7 @@ class VoiceTest {
     @Test fun spanishMessages() {
         asksToSend("Ana", "Ya voy", "Dile a Ana que ya voy", "mándale un mensaje a Ana que diga ya voy",
             "dígale a mi nieta que ya voy", "Escríbele a Ana ya voy", "contéstale a Ana que ya voy")
-        asksToSend("María", "Me llame mañana", "Dile a María que me llame mañana")
+        asksToSend("María", "Que me llame mañana", "Dile a María que me llame mañana")
         asksToSend("Carlos", "Creo que ya comí", "dile a Carlos que creo que ya comí")
         asksToSend("Ana", "Me caí", "Dile a Ana que me caí")
     }
@@ -132,7 +132,7 @@ class VoiceTest {
     @Test fun helpWorksInTheMiddleOfAnything() {
         val d = dialog()
         d.hear("dile a Ana")
-        assertEquals(Action.StartHelp, d.hear("ayuda").action)
+        assertEquals(Action.StartHelp(), d.hear("ayuda").action)
     }
 
     @Test fun everydayThings() {
@@ -157,5 +157,113 @@ class VoiceTest {
         assertEquals("Llamando a Ana.", d.hear("llama a Ana").say)
         assertEquals("Calling Ana.", d.hear("call Ana").say)
         assertEquals(Lang.ES, d.hear("qué hora es").lang)
+    }
+
+    // How people really talk to a phone: around the point, politely, and changing their mind.
+
+    @Test fun looseCalls() {
+        calls(maria, false, "quiero que llames a mi hija", "llama a mi hija María", "háblale a la Mari",
+            "me comunicas con mi hija", "a ver, llama eh llama a María", "buenos días, márcale a mi hija", "échale una llamada a mi hija")
+        calls(ana, false, "puedes marcarle a Ana", "devuélvele la llamada a Ana")
+    }
+
+    @Test fun aNameAloneOnlyAsks() {
+        listOf("mi hija", "María", "necesito a mi hija").forEach {
+            val d = dialog()
+            val t = d.hear(it)
+            assertNull(it, t.action)
+            assertEquals("¿Quiere llamar a María?", t.say)
+            assertEquals(Action.PlaceCall(maria, false), d.hear("sí por favor").action)
+        }
+        assertNull(dialog().hear("Carlos se cayó").action)
+    }
+
+    @Test fun looseMessages() {
+        asksToSend("María", "Que venga", "dile a mi hija que venga")
+        asksToSend("Ana", "Ya llegué", "avísale a Ana que ya llegué", "quiero que le digas a Ana que ya llegué")
+        asksToSend("Ana", "Feliz cumpleaños", "mándale a Ana un mensaje que diga feliz cumpleaños", "mensaje para Ana, feliz cumpleaños")
+        asksToSend("María", "La quiero mucho", "mándale un mensaje a mi hija diciéndole que la quiero mucho")
+        asksToSend("María", "Gracias", "respóndele a mi hija que gracias")
+    }
+
+    private fun message(said: String): String {
+        val d = dialog().apply { lastSender = carlos }
+        d.hear(said)
+        return (d.hear("sí").action as Action.SendMessage).text
+    }
+
+    @Test fun questions() {
+        assertEquals("¿Ya comió?", message("pregúntale a Carlos si ya comió"))
+        assertEquals("¿A qué hora viene?", message("pregúntale a mi hija a qué hora viene"))
+        assertEquals("Are you coming?".length, message("ask Ana if are you coming").length)
+        assertEquals("Estoy bien gracias", message("contéstale que estoy bien gracias"))
+    }
+
+    @Test fun changingTheMessage() {
+        val d = dialog()
+        d.hear("dile a Ana que ya voy")
+        assertEquals("Mensaje para Carlos: Ya voy. ¿Lo mando?", d.hear("no, a Carlos").say)
+        assertEquals("Mensaje para Carlos: Ya voy, llevo pan. ¿Lo mando?", d.hear("agrégale que llevo pan").say)
+        assertEquals(Action.SendMessage(carlos, "Ya voy, llevo pan"), d.hear("sí").action)
+    }
+
+    @Test fun rememberingWhoWeTalkedAbout() {
+        val d = dialog()
+        d.lastCaller = ana
+        assertEquals(Action.PlaceCall(ana, false), d.hear("regrésale la llamada").action)
+        assertEquals(Action.PlaceCall(ana, false), d.hear("llama otra vez").action)
+        assertEquals("Mensaje para Ana: Ya voy. ¿Lo mando?", d.hear("dile que ya voy").say)
+    }
+
+    @Test fun severalGuesses() {
+        assertEquals(Action.PlaceCall(yesenia, false), dialog().hear(listOf("llama a la cena", "llama a Yesenia")).action)
+        val d = dialog()
+        d.hear("dile a Ana que ya voy")
+        // Both answers were heard, so nothing is sent.
+        assertNull(d.hear(listOf("sí", "no")).action)
+        assertNotNull(d.hear(listOf("así", "sí")).action)
+    }
+
+    @Test fun ordinaryPhrasesAreNotEmergencies() {
+        listOf("me caí bien con ella", "dile a Ana que me siento mal").forEach {
+            assertFalse(it, dialog().hear(it).action is Action.StartHelp)
+        }
+        assertEquals(Action.StartHelp(emergency = true), dialog().hear("llama a la ambulancia").action)
+        assertEquals(Action.StartHelp(), dialog().hear("me siento mareada").action)
+    }
+
+    @Test fun numbersAreReadBack() {
+        val d = dialog()
+        assertEquals("¿Marco el 5 5 5 0 1 2 3?", d.hear("marca al 555 0123").say)
+        assertEquals(Action.DialNumber("5550123"), d.hear("sí").action)
+    }
+
+    @Test fun reminders() {
+        val noon = java.time.LocalDateTime.of(2026, 3, 4, 15, 20)
+        fun at(said: String): Action.Remind {
+            val d = Dialog({ people }, now = { noon })
+            d.hear(said)
+            return d.hear("sí").action as Action.Remind
+        }
+        assertEquals(Action.Remind("tomar agua", noon.withMinute(0).withHour(17), false), at("recuérdame tomar agua a las cinco"))
+        assertEquals(noon.plusDays(1).withHour(7).withMinute(0), at("pon una alarma a las siete de la mañana").at)
+        assertEquals(noon.plusDays(1).withHour(6).withMinute(0), at("despiértame a las seis de la mañana").at)
+        assertEquals(noon.plusMinutes(30), at("recuérdame apagar la estufa en media hora").at)
+        assertEquals(noon.plusDays(1).withHour(8).withMinute(30), at("recuérdame mañana a las ocho y media llamar al banco").at)
+        assertTrue(at("recuérdame todos los días a las nueve de la noche tomar la pastilla").daily)
+        val d = Dialog({ people }, now = { noon })
+        assertEquals("¿A qué hora?", d.hear("recuérdame llamar al banco").say)
+        d.hear("a las cuatro")
+        assertEquals("llamar al banco", (d.hear("sí").action as Action.Remind).text)
+    }
+
+    @Test fun smallTalk() {
+        does(Command.Thanks, "gracias", "muchas gracias")
+        does(Command.Hello, "buenos días", "hola")
+        does(Command.Time, "me puedes decir la hora", "me dices qué hora es")
+        does(Command.Tomorrow, "qué día es mañana")
+        does(Command.Slower, "habla más despacio")
+        does(Command.LightOn, "prende la linterna")
+        does(Command.WhoCalled, "quién me llamó")
     }
 }

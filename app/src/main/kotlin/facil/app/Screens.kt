@@ -102,8 +102,8 @@ private fun now(): LocalDateTime = produceState(LocalDateTime.now()) { while (tr
 @Composable
 private fun Brain.LangScreen() = Screen(setOf(0),
     { Words("Fácil", 24, Modifier.weight(.6f), paint.main) },
-    { Key("Español", null, Modifier.weight(2f), Kind.MAIN, 19) { choose(Lang.ES) } },
-    { Key("English", null, Modifier.weight(1f), Kind.LINE, 15) { choose(Lang.EN) } },
+    { Key("Español", null, Modifier.weight(1f), Kind.MAIN, 19) { choose(Lang.ES) } },
+    { Key("English", null, Modifier.weight(1f), Kind.MAIN, 19) { choose(Lang.EN) } },
 )
 
 @Composable

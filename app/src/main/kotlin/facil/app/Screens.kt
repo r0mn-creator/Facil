@@ -1,0 +1,637 @@
+package facil.app
+
+import android.graphics.Bitmap
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.em
+import androidx.core.graphics.drawable.toBitmap
+import facil.voice.App
+import facil.voice.Lang
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+typealias Piece = @Composable ColumnScope.() -> Unit
+
+@Composable
+fun Brain.Now() = when (at) {
+    At.LANG -> LangScreen()
+    At.SETUP -> SetupScreen()
+    At.HOME -> HomeScreen()
+    At.BOOK -> BookScreen()
+    At.PERSON -> PersonScreen()
+    At.EDIT -> EditScreen()
+    At.DIAL -> DialScreen()
+    At.CALLING -> CallingScreen()
+    At.INCOMING -> IncomingScreen()
+    At.MSGS -> MsgsScreen()
+    At.CONV -> ConvScreen()
+    At.ALERT -> AlertScreen()
+    At.TALK -> TalkScreen()
+    At.SENT -> SentScreen()
+    At.MEDS -> MedsScreen()
+    At.MED -> MedScreen()
+    At.MEDADD -> MedAddScreen()
+    At.HELP -> HelpScreen()
+    At.APPS -> AppsScreen()
+    At.LIGHT -> LightScreen()
+    At.PHOTOS -> PhotosScreen()
+    At.SETTINGS -> SettingsScreen()
+}
+
+/** Home and Talk, in the same place on every screen. */
+@Composable
+private fun Brain.Bar(extra: (@Composable RowScope.() -> Unit)? = null) = Line(Modifier.height(25.u)) {
+    Key(s.home, Icons.home, Modifier.weight(1f).fillMaxHeight(), size = 9, iconSize = 12, tall = true, lines = 1) { home() }
+    extra?.invoke(this)
+    Key(s.talk, Icons.mic, Modifier.weight(1.45f).fillMaxHeight(), Kind.STRONG, 9, 12, tall = true, lines = 1) { talk() }
+}
+
+/** A row button: icon over a word. */
+@Composable
+private fun RowScope.Small(text: String, icon: Icon, kind: Kind = Kind.LINE, weight: Float = 1f, act: () -> Unit) =
+    Key(text, icon, Modifier.weight(weight).fillMaxHeight(), kind, 8.4, 10.5, tall = true, lines = 1, act = act)
+
+/** So many to a page, going round to the start after the last. */
+private fun <T> Brain.paged(all: List<T>, size: Int): List<T> {
+    val pages = maxOf(1, (all.size + size - 1) / size)
+    return all.drop(page.mod(pages) * size).take(size)
+}
+
+private fun words(l: Lang) = if (l == Lang.ES) Locale("es", "MX") else Locale.US
+
+@Composable
+private fun now(): LocalDateTime = produceState(LocalDateTime.now()) { while (true) { value = LocalDateTime.now(); delay(1000L * (60 - value.second)) } }.value
+
+/* ---- First run ---- */
+
+@Composable
+private fun Brain.LangScreen() = Screen(setOf(0),
+    { Words("Fácil", 24, Modifier.weight(.6f), paint.main) },
+    { Key("Español", null, Modifier.weight(2f), Kind.MAIN, 19) { choose(Lang.ES) } },
+    { Key("English", null, Modifier.weight(1f), Kind.LINE, 15) { choose(Lang.EN) } },
+)
+
+@Composable
+private fun Brain.SetupScreen() {
+    val names = listOf(s.s1 to Icons.home, s.s2 to Icons.phone, s.s3 to Icons.message)
+    Screen(setOf(0), { Title(s.setup) },
+        *names.mapIndexed<Pair<String, Icon>, Piece> { i, (n, icon) ->
+            { Key(n, if (roles[i]) Icons.tick else icon, Modifier.weight(1f), if (roles[i]) Kind.GO else Kind.LINE, 13) { role(i) } }
+        }.toTypedArray(),
+        { Key(s.start, Icons.next, Modifier.weight(1f), if (roles.all { it }) Kind.MAIN else Kind.STRONG, 13) { start() } })
+}
+
+/* ---- Home ---- */
+
+@Composable
+private fun Brain.HomeScreen() {
+    val t = now()
+    val fresh = news.size
+    val family = people.filter { it.family }.ifEmpty { people }.take(4)
+    val clock: Piece = {
+        Line(Modifier.height(29.u)) {
+            Column(Modifier.weight(1f)) {
+                Words(time(t.toLocalTime()).substringBefore(' '), 23, Modifier, align = TextAlign.Start, lines = 1)
+                Words(t.format(DateTimeFormatter.ofPattern(s.pick("EEEE d", "EEEE d"), words(lang))), 7.6, Modifier, align = TextAlign.Start, lines = 1)
+            }
+            Key(s.apps, Icons.more, Modifier.size(23.u), size = 6.6, iconSize = 10, tall = true, lines = 1) { openApps() }
+        }
+    }
+    val called = missed?.let { s.missed(it.name) }
+    val new = if (fresh > 0) s.newm(fresh) else null
+    val next = nextMed?.let { "${it.name}, ${time(it.time)}" }
+    val middle: Piece = {
+        when (style) {
+            HomeStyle.LIST -> {
+                val big = Modifier.weight(1f)
+                Key(s.call, Icons.phone, big, Kind.GO, 14, start = true, small = called) { openBook() }
+                Key(s.msgs, Icons.message, big, if (fresh > 0) Kind.MAIN else Kind.STRONG, 14, start = true, small = new) { openMsgs() }
+                Key(s.meds, Icons.pill, big, Kind.LINE, 14, start = true, small = next, lines = 1) { openMeds() }
+                Key(s.help, Icons.help, big, Kind.STOP, 14, start = true) { help() }
+            }
+            HomeStyle.SQUARES -> {
+                Line(Modifier.weight(1f)) {
+                    Key(s.call, Icons.phone, Modifier.weight(1f).fillMaxHeight(), Kind.GO, 9.2, 21, true, called, 1) { openBook() }
+                    Key(s.msgs, Icons.message, Modifier.weight(1f).fillMaxHeight(), if (fresh > 0) Kind.MAIN else Kind.STRONG, 9.2, 21, true, new, 1) { openMsgs() }
+                }
+                Line(Modifier.weight(1f)) {
+                    Key(s.meds, Icons.pill, Modifier.weight(1f).fillMaxHeight(), Kind.LINE, 9.2, 21, true, lines = 1) { openMeds() }
+                    Key(s.help, Icons.help, Modifier.weight(1f).fillMaxHeight(), Kind.STOP, 9.2, 21, true, lines = 1) { help() }
+                }
+            }
+            HomeStyle.FAMILY -> {
+                Column(Modifier.weight(3f), Arrangement.spacedBy(2.6.u)) { Faces(family, true) { open(it) } }
+                Line(Modifier.weight(.9f)) {
+                    Key("", Icons.message, Modifier.weight(1f).fillMaxHeight(), if (fresh > 0) Kind.MAIN else Kind.STRONG, small = s.msgs) { openMsgs() }
+                    Key("", Icons.pill, Modifier.weight(1f).fillMaxHeight(), small = s.meds) { openMeds() }
+                    Key("", Icons.help, Modifier.weight(1f).fillMaxHeight(), Kind.STOP, small = s.help) { help() }
+                }
+            }
+        }
+    }
+    val loading by pack.progress.collectAsState()
+    val hint: Piece = {
+        val p = loading
+        if (p != null) Words(s.fetching((p * 100).toInt()), 6.6, Modifier.fillMaxWidth(), lines = 1)
+    }
+    if (split == Split.SIDE) Screen(setOf(0, 1), clock, { Key(s.talk, Icons.mic, Modifier.weight(1f), Kind.STRONG, 18, 40, true) { talk() } }, hint, middle)
+    else Screen(setOf(0), clock, hint, middle, { Key(s.talk, Icons.mic, Modifier.height(25.u), Kind.STRONG, 14) { talk() } })
+}
+
+/** Up to four people, two by two. [extra] fills the first empty place. */
+@Composable
+private fun ColumnScope.Faces(who: List<Contact>, all: Boolean = false, extra: (@Composable (Modifier) -> Unit)? = null, act: (Contact) -> Unit) {
+    val cells: List<Contact?> = who + if (extra != null) listOf(null) else emptyList()
+    for (r in 0 until if (all) maxOf(1, (cells.size + 1) / 2) else 2) Line(Modifier.weight(1f)) {
+        for (i in r * 2..r * 2 + 1) {
+            val m = Modifier.weight(1f).fillMaxHeight()
+            val c = cells.getOrNull(i)
+            when {
+                c != null -> Column(m.clip(RoundedCornerShape(6.u)).background(paint.dim).touch { act(c) }) {
+                    Face(c, Modifier.weight(1f).fillMaxWidth())
+                    Words(c.name, 9.6, Modifier.fillMaxWidth().padding(horizontal = 1.5.u, vertical = 1.u), lines = 1)
+                }
+                i < cells.size -> extra!!(m)
+                else -> Spacer(m)
+            }
+        }
+    }
+}
+
+/* ---- People ---- */
+
+@Composable
+private fun Brain.BookScreen() {
+    val all: List<Contact?> = people + null
+    Screen(setOf(0, 2),
+        {
+            val m = missed
+            if (m == null) Title(s.who) else Key(s.missed(m.name), Icons.phone, Modifier.height(27.u), Kind.GO, 9.4, 13, small = s.cb) { callBack() }
+        },
+        {
+            val here = paged(all, 4)
+            Column(Modifier.weight(1f), Arrangement.spacedBy(2.6.u)) {
+                Faces(here.filterNotNull(), extra = if (null in here) { m -> Key(s.add, Icons.add, m, size = 9.6, iconSize = 20, tall = true, lines = 1) { edit(null) } } else null) { open(it) }
+            }
+        },
+        {
+            Line(Modifier.height(22.u)) {
+                Small(s.dial, Icons.keypad) { dial() }
+                if (all.size > 4) Small(s.more, Icons.next, Kind.STRONG) { more() }
+            }
+        },
+        { Bar() })
+}
+
+@Composable
+private fun Brain.PersonScreen() {
+    val c = who ?: return
+    Screen(setOf(0, 1),
+        {
+            Line(Modifier.height(22.u)) {
+                Words(c.name, 14, Modifier.weight(2.2f), paint.main, TextAlign.Start)
+                Key(s.edit, null, Modifier.weight(1f).fillMaxHeight(), size = 7.4, lines = 1) { edit(c) }
+            }
+        },
+        { Face(c, Modifier.weight(1f).fillMaxWidth(), 60, 900) },
+        { Key(s.call, Icons.phone, Modifier.weight(.55f), Kind.GO, 17, 22) { call(c) } },
+        {
+            Line(Modifier.weight(.5f)) {
+                Small(s.write, Icons.message, Kind.STRONG) { if (talkWith(c).isEmpty()) write(c) else openTalk(c) }
+                if (c.video != null) Small(s.video, Icons.video) { call(c, true) }
+            }
+        },
+        { Bar() })
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Brain.EditScreen() {
+    val d = draft ?: return
+    val typing = WindowInsets.isImeVisible
+    val old = rememberPicture(d.uri, 480)
+    Screen(setOf(0, 2),
+        {
+            if (!typing) Line(Modifier.weight(1f)) {
+                Face(d.name, d.id.orEmpty(), d.photo ?: old, Modifier.weight(1f).fillMaxHeight(), 36)
+                Key(s.photo, Icons.pictures, Modifier.weight(1f).fillMaxHeight(), tall = true, size = 9) { hands?.pickPhoto() }
+            }
+        },
+        {
+            Column(if (typing) Modifier.weight(1f).verticalScroll(rememberScrollState()) else Modifier, Arrangement.spacedBy(1.8.u)) {
+                Field(s.name, d.name, type = KeyboardOptions(KeyboardCapitalization.Words, imeAction = ImeAction.Next)) { draft = d.copy(name = it) }
+                Field(s.num, d.number, type = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next)) { draft = d.copy(number = it) }
+                Field(s.aka, d.aka, type = KeyboardOptions(imeAction = ImeAction.Done)) { draft = d.copy(aka = it) }
+            }
+        },
+        { if (!typing) Key(s.isFamily, if (d.family) Icons.tick else Icons.add, Modifier.height(18.u), if (d.family) Kind.MAIN else Kind.LINE, 8.4, 10, lines = 1) { draft = d.copy(family = !d.family) } },
+        {
+            Line(Modifier.height(22.u)) {
+                if (d.id != null && !typing) Small(s.del, Icons.cross, Kind.STOP) { deleteDraft() }
+                else Small(s.cancel, Icons.prev) { who?.takeIf { d.id != null }?.let { open(it) } ?: openBook() }
+                Small(s.save, Icons.tick, Kind.GO) { saveDraft() }
+            }
+        })
+}
+
+@Composable
+private fun Brain.DialScreen() = Screen(setOf(0, 2),
+    { Box(Modifier.fillMaxWidth().height(17.u), Alignment.Center) { Words(number.ifEmpty { s.num }, 12.5, colour = if (number.isEmpty()) paint.fg else paint.main, lines = 1) } },
+    {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.u)) {
+            for (r in listOf("123", "456", "789", "*0#")) Line(Modifier.weight(1f)) {
+                for (k in r) Key("$k", null, Modifier.weight(1f).fillMaxHeight(), Kind.DIM, 16, lines = 1) { key(k) }
+            }
+        }
+    },
+    {
+        Line(Modifier.height(27.u)) {
+            Small(s.del, Icons.prev) { erase() }
+            Small(s.call, Icons.phone, Kind.GO, 1.45f) { dialNow() }
+        }
+    },
+    { Bar() })
+
+/* ---- Calls ---- */
+
+@Composable
+private fun Brain.CallingScreen() {
+    val c = who ?: return
+    val call by Calls.now.collectAsState()
+    val seconds by produceState(0L, call?.since, call?.active) { while (true) { value = call?.takeIf { it.active }?.let { (System.currentTimeMillis() - it.since) / 1000 } ?: 0; delay(500) } }
+    Screen(setOf(0, 1),
+        {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Words(if (call?.active == true) "${s.incall}  ${seconds / 60}:%02d".format(seconds % 60) else s.calling, 8, lines = 1)
+                Words(c.name, 17, colour = paint.main)
+            }
+        },
+        { Face(c, Modifier.weight(1f).fillMaxWidth(), 60, 900) },
+        {
+            val on = call?.speaker == true
+            if (call != null) Key(if (on) s.spkOn else s.spk, Icons.speaker, Modifier.weight(.4f), if (on) Kind.MAIN else Kind.LINE, lines = 1) { speaker(!on) }
+        },
+        { Key(s.hang, Icons.cross, Modifier.weight(.7f), Kind.STOP, 17, 22) { hang() } })
+}
+
+@Composable
+private fun Brain.IncomingScreen() {
+    val c = who ?: return
+    Screen(setOf(0, 1),
+        {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Words(c.name, 17, colour = paint.main)
+                Words(s.isCalling, 9.4, lines = 1)
+            }
+        },
+        { Face(c, Modifier.weight(.9f).fillMaxWidth(), 60, 900) },
+        { Key(s.ans, Icons.phone, Modifier.weight(.9f), Kind.GO, 15, 24) { answerCall() } },
+        { Words(s.orSay, 6.6, Modifier.fillMaxWidth(), lines = 1) },
+        { Key(s.no, Icons.cross, Modifier.weight(.45f), Kind.STOP) { hang() } })
+}
+
+/* ---- Messages ---- */
+
+private fun Brain.moment(date: Long): String {
+    val d = LocalDateTime.ofInstant(Instant.ofEpochMilli(date), ZoneId.systemDefault())
+    val today = LocalDate.now()
+    val day = when (d.toLocalDate()) {
+        today -> null
+        today.minusDays(1) -> s.pick("ayer", "yesterday")
+        else -> d.format(DateTimeFormatter.ofPattern(if (d.toLocalDate() > today.minusDays(7)) "EEEE" else s.pick("d 'de' MMMM", "MMMM d"), words(lang)))
+    }
+    return listOfNotNull(day, time(d.toLocalTime())).joinToString(", ")
+}
+
+@Composable
+private fun Brain.MsgsScreen() {
+    val all = threads
+    Screen(setOf(0, 2),
+        { Title(s.msgs) },
+        {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(2.6.u)) {
+                val here = paged(all, 3)
+                if (here.isEmpty()) Words(s.empty, 9.4, Modifier.weight(1f).fillMaxWidth())
+                for ((c, t) in here) {
+                    val n = fresh(c)
+                    Key(c.name, null, Modifier.weight(1f), if (n > 0) Kind.MAIN else Kind.LINE, 11.5, small = if (n > 0) s.newm(n) else moment(t.date), start = true,
+                        before = { Face(c, Modifier.size(19.u).clip(CircleShape), 11, 200) }) { openTalk(c) }
+                }
+                if (here.isNotEmpty()) repeat(3 - here.size) { Spacer(Modifier.weight(1f)) }
+            }
+        },
+        {
+            Line(Modifier.height(22.u)) {
+                Small(s.write, Icons.add) { openBook() }
+                if (all.size > 3) Small(s.more, Icons.next, Kind.STRONG) { more() }
+            }
+        },
+        { Bar() })
+}
+
+@Composable
+private fun Brain.ConvScreen() {
+    val c = who ?: return
+    val all = talkWith(c)
+    val m = all.getOrNull(index.coerceAtMost(all.lastIndex)) ?: return
+    Screen(setOf(0, 1),
+        {
+            Line(Modifier.height(20.u)) {
+                Face(c, Modifier.size(19.u).clip(CircleShape), 11, 200)
+                Column(Modifier.weight(1f)) {
+                    Words(if (m.mine) s.you else c.name, 10.5, colour = paint.main, align = TextAlign.Start, lines = 1)
+                    Words(moment(m.date), 6.6, align = TextAlign.Start, lines = 1)
+                }
+            }
+        },
+        {
+            val scroll = remember(m.date) { androidx.compose.foundation.ScrollState(0) }
+            Column(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(5.u)).background(paint.dim).padding(4.u).verticalScroll(scroll)) {
+                BasicText(m.body, style = TextStyle(paint.fg, with(LocalDensity.current) { 11.4.u.toSp() }, FontWeight.Bold, fontFamily = atkinson, lineHeight = 1.25.em))
+            }
+        },
+        { Key(s.reply, Icons.mic, Modifier.height(25.u), Kind.GO, 13, 15, lines = 1) { write(c) } },
+        {
+            Line(Modifier.height(22.u)) {
+                if (index > 0) Small(s.older, Icons.prev) { turnPage(-1) }
+                Small(s.rep, Icons.speaker) { read() }
+                if (index < all.lastIndex) Small(s.newer, Icons.next) { turnPage(1) }
+            }
+        },
+        { Bar { Key("", Icons.phone, Modifier.weight(.6f).fillMaxHeight(), Kind.GO, iconSize = 13, small = s.call) { call(c) } } })
+}
+
+@Composable
+private fun Brain.AlertScreen() {
+    val c = who ?: return
+    Screen(setOf(0, 1),
+        {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Words(s.newFrom, 9.4, lines = 1)
+                Words(c.name, 17, colour = paint.main)
+            }
+        },
+        { Face(c, Modifier.weight(1f).fillMaxWidth(), 60, 900) },
+        { Key(s.read, Icons.speaker, Modifier.weight(.8f), Kind.MAIN, 17, 22) { openTalk(c) } },
+        { Key(s.later, null, Modifier.weight(.4f), size = 12) { home() } })
+}
+
+@Composable
+private fun Brain.SentScreen() = Screen(emptySet(),
+    { Box(Modifier.weight(1f), Alignment.Center) { Draw(Icons.tick, 50, paint.go) } },
+    { Words(s.sentTo, 9.4, lines = 1) },
+    { Words(who?.name.orEmpty(), 17, Modifier.weight(.7f), paint.main) })
+
+/* ---- Talking ---- */
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Brain.TalkScreen() {
+    val on by ears.listening.collectAsState()
+    val level by ears.level.collectAsState()
+    val typing = WindowInsets.isImeVisible
+    // Names in the examples come from her own phone book.
+    val phrases = remember(talkLang, people) {
+        val names = people.map { it.name }.take(2)
+        ts.examples.mapNotNull { e ->
+            if ("Carlos" !in e && "Ana" !in e) e
+            else if (names.isEmpty()) null else e.replace("Carlos", names[0]).replace("Ana", names.last())
+        }
+    }
+    Screen(setOf(0, 1),
+        {
+            Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(3.u, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                if (heard.isNotEmpty()) Words("“$heard”", 7.6, lines = 3, bold = false)
+                Words(answer, 13, Modifier.weight(1f, false).semantics { liveRegion = LiveRegionMode.Polite }, paint.main, lines = 7)
+            }
+        },
+        {
+            Field(ts.type, typed, type = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Send), done = { try_(typed) }) { typed = it }
+        },
+        {
+            if (yesNo) Line(Modifier.weight(if (typing) .8f else 1f)) {
+                Key(ts.yes, Icons.tick, Modifier.weight(1f).fillMaxHeight(), Kind.GO, 20, 30, true, lines = 1) { yes() }
+                Key(ts.nope, Icons.cross, Modifier.weight(1f).fillMaxHeight(), Kind.STOP, 20, 30, true, lines = 1) { no() }
+            } else if (!typing) Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(1.6.u)) {
+                for (i in 0..2) phrases[(hints * 3 + i).mod(phrases.size)].let { p -> Chip(p, false, Modifier.fillMaxWidth().height(14.u)) { try_(p) } }
+                Chip(ts.others, false, Modifier.fillMaxWidth().height(14.u)) { moreHints() }
+            }
+        },
+        {
+            if (!typing) Line(Modifier.height(27.u)) {
+                Key(ts.home, Icons.home, Modifier.weight(1f).fillMaxHeight(), size = 9, iconSize = 12, tall = true, lines = 1) { home() }
+                val swell by animateFloatAsState(if (on) 1f + level * .5f else 1f, label = "")
+                Key(if (on) ts.hearing else ts.talk, null, Modifier.weight(1.45f).fillMaxHeight(), if (on) Kind.MAIN else Kind.STRONG, 9, tall = true, lines = 1,
+                    before = { Draw(Icons.mic, 12, if (on) paint.on else paint.main, Modifier.graphicsLayer { scaleX = swell; scaleY = swell }) }) { listen() }
+            }
+        })
+}
+
+/* ---- Medicine ---- */
+
+@Composable
+private fun Brain.MedsScreen() {
+    val all = medsToday
+    Screen(setOf(0, 2),
+        { Title(if (all.isNotEmpty() && nextMed == null) s.allDone else s.meds) },
+        {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(2.6.u)) {
+                val here = paged(all, 3)
+                for (m in here) {
+                    val done = m.taken()
+                    Key(m.name, if (done) Icons.tick else Icons.pill, Modifier.weight(1f), if (done) Kind.LINE else Kind.MAIN, 11.5, 15,
+                        small = "${time(m.time)} · ${if (done) s.taken else s.next}", start = true) { open(m) }
+                }
+                repeat(3 - here.size) { Spacer(Modifier.weight(1f)) }
+            }
+        },
+        {
+            Line(Modifier.height(22.u)) {
+                Small(s.mAdd, Icons.add) { addMed() }
+                if (all.size > 3) Small(s.more, Icons.next, Kind.STRONG) { more() }
+            }
+        },
+        { Bar() })
+}
+
+@Composable
+private fun Brain.MedScreen() {
+    val m = med ?: return
+    Screen(setOf(0),
+        {
+            Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(2.u, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                Draw(Icons.pill, 42, paint.main)
+                if (due) Words(s.time4, 9.4)
+                Words(m.name, 14, Modifier.weight(1f, false), paint.main, lines = 3)
+                Words(time(m.time), 9.4, lines = 1)
+            }
+        },
+        { Key(s.took, Icons.tick, Modifier.weight(.6f), Kind.GO, 14) { took() } },
+        { Key(s.medLater, null, Modifier.weight(.34f), lines = 1) { later() } },
+        { if (!due) Key(s.del, null, Modifier.weight(.24f), Kind.STOP, 8, lines = 1) { deleteMed() } })
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Brain.MedAddScreen() {
+    val typing = WindowInsets.isImeVisible
+    Screen(setOf(0),
+        { Field(s.mname, medName, type = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done)) { medName = it } },
+        {
+            if (!typing) Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(2.6.u)) {
+                Words(s.mtime, 9.4, Modifier.fillMaxWidth(), lines = 1)
+                Words(time(medTime), 17, Modifier.fillMaxWidth(), paint.main, lines = 1)
+                for ((name, step) in listOf(s.pick("Hora", "Hour") to 60L, s.pick("Minutos", "Minutes") to 5L)) Line(Modifier.weight(1f)) {
+                    val m = Modifier.fillMaxHeight()
+                    Key("−", null, m.weight(1f), size = 20, lines = 1) { medTime = medTime.minusMinutes(step) }
+                    Words(name, 9, Modifier.weight(1f), lines = 1)
+                    Key("+", null, m.weight(1f), size = 20, lines = 1) { medTime = medTime.plusMinutes(step) }
+                }
+            }
+        },
+        {
+            Line(if (typing) Modifier.height(22.u) else Modifier.weight(.35f)) {
+                Small(s.cancel, Icons.cross) { openMeds() }
+                Small(s.save, Icons.tick, Kind.GO) { saveMed() }
+            }
+        })
+}
+
+/* ---- Help ---- */
+
+@Composable
+private fun Brain.HelpScreen() = CompositionLocalProvider(LocalPaint provides Paint(alarm, Color.White, Color.White, Color.Black, Color.White, alarm, alarm)) {
+    val h = helper
+    if (h == null) Screen(setOf(0),
+        { Words(s.noFamily, 13, Modifier.weight(.6f), lines = 4) },
+        { Key(s.call911, Icons.phone, Modifier.weight(1f), Kind.MAIN, 15, 24, true) { emergency() } },
+        { Key(s.cancel, Icons.cross, Modifier.weight(.55f), Kind.BLACK, 15) { cancelHelp() } })
+    else Screen(setOf(0, 1),
+        { Words("${s.hc} $h", 14, Modifier.fillMaxWidth(), lines = 3) },
+        { Words("$count", 62, Modifier.weight(1f), lines = 1) },
+        { Words(s.where, 8.6, Modifier.fillMaxWidth(), lines = 3) },
+        { Key(s.cancel, Icons.cross, Modifier.weight(.55f), Kind.BLACK, 15) { cancelHelp() } })
+}
+
+/* ---- Apps ---- */
+
+private val known = mapOf(
+    "com.google.android.youtube" to (Icons.play to 2), "com.whatsapp" to (Icons.chat to 1), "photos" to (Icons.pictures to 4), "camera" to (Icons.camera to 3),
+    "light" to (Icons.torch to 0), "weather" to (Icons.sun to 5), "com.facebook.katana" to (Icons.people to 3), "com.spotify.music" to (Icons.note to 1),
+    "com.google.android.apps.maps" to (Icons.map to 2), "com.android.chrome" to (Icons.globe to 4), "settings" to (Icons.gear to 5),
+)
+
+@Composable
+private fun Brain.AppTile(a: App, modifier: Modifier) {
+    val k = known[a.id]
+    val context = LocalContext.current
+    val own by produceState<Bitmap?>(null, a.id) {
+        if (k == null) value = withContext(Dispatchers.IO) { runCatching { context.packageManager.getApplicationIcon(a.id).toBitmap(192, 192) }.getOrNull() }
+    }
+    Key(a.name, k?.first, modifier, size = 8.4, iconSize = 19, tall = true, lines = 2, fill = tiles[k?.second ?: ((a.id.hashCode() and 0xffff) % tiles.size)],
+        before = { own?.let { Image(it.asImageBitmap(), null, Modifier.size(19.u)) } }) { open(a) }
+}
+
+@Composable
+private fun Brain.AppsScreen() {
+    val pages = maxOf(1, (apps.size + 5) / 6)
+    Screen(setOf(0, 2),
+        { Title(s.appsT) },
+        {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(2.6.u)) {
+                val here = paged(apps, 6)
+                for (r in 0..2) Line(Modifier.weight(1f)) {
+                    for (i in r * 2..r * 2 + 1) here.getOrNull(i)?.let { AppTile(it, Modifier.weight(1f).fillMaxHeight()) } ?: Spacer(Modifier.weight(1f))
+                }
+            }
+        },
+        { if (pages > 1) Key("${s.more} · ${page.mod(pages) + 1}/$pages", Icons.next, Modifier.height(20.u), Kind.STRONG, 9.6, 11, lines = 1) { more() } },
+        { Bar() })
+}
+
+@Composable
+private fun Brain.LightScreen() = Box(Modifier.fillMaxSize().background(Color.White)) {
+    Screen(emptySet(),
+        { Spacer(Modifier.weight(1f)) },
+        { Key(s.lightOff, null, Modifier.weight(.5f), Kind.BLACK, 14) { home() } })
+}
+
+@Composable
+private fun Brain.PhotosScreen() {
+    val all = photos
+    val i = if (all.isNullOrEmpty()) 0 else page.mod(all.size)
+    Screen(setOf(0),
+        {
+            val b = rememberPicture(all?.getOrNull(i), 1200)
+            Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+                if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                else if (all?.isEmpty() == true) Words(s.noPhotos, 12.5)
+            }
+        },
+        {
+            if (all != null && all.size > 1) Line(Modifier.height(25.u)) {
+                Small(s.older, Icons.prev) { more(1) }
+                Small(s.newer, Icons.next) { more(-1) }
+            }
+        },
+        { Bar() })
+}
+
+/* ---- Settings ---- */
+
+@Composable
+private fun Brain.SettingsScreen() {
+    val group = @Composable { title: String, m: Modifier, options: List<Triple<String, Boolean, () -> Unit>> ->
+        Column(m.fillMaxWidth(), Arrangement.spacedBy(1.2.u)) {
+            Words(title, 6.8, Modifier.fillMaxWidth(), align = TextAlign.Start, lines = 1)
+            Line(Modifier.weight(1f)) { for ((n, on, act) in options) Chip(n, on, Modifier.weight(1f).fillMaxHeight(), 7.4, act) }
+        }
+    }
+    val loading by pack.progress.collectAsState()
+    Screen(setOf(0, 1, 2),
+        { Title(s.set) },
+        { group(s.language, Modifier.weight(1f), listOf(Triple("Español", lang == Lang.ES) { pickLang(Lang.ES) }, Triple("English", lang == Lang.EN) { pickLang(Lang.EN) })) },
+        { group(s.style, Modifier.weight(1f), listOf(s.L to HomeStyle.LIST, s.Q to HomeStyle.SQUARES, s.F to HomeStyle.FAMILY).map { (n, v) -> Triple(n, style == v) { pickStyle(v) } }) },
+        { group(s.colour, Modifier.weight(1f), listOf("A" to Look.YELLOW, "B" to Look.WHITE, "C" to Look.CREAM).map { (n, v) -> Triple(n, look == v) { pickLook(v) } }) },
+        { group(s.voice, Modifier.weight(1f), listOf(s.slow to .7f, s.norm to .85f, s.fast to 1.05f).map { (n, v) -> Triple(n, rate == v) { pickRate(v) } }) },
+        {
+            val p = loading
+            if (!pack.complete) Key(if (p == null) s.fetch else s.fetching((p * 100).toInt()), null, Modifier.height(17.u), Kind.STRONG, 7.4, lines = 1) { fetchVoice() }
+        },
+        { Bar() })
+}

@@ -161,7 +161,7 @@ class Dialog(
             // "Sí" and "no" both heard: better to ask again than to guess.
             if (answers.size > 1) return ""
         }
-        return guesses.maxWith(compareBy({ score(it, w) }, ::fluency, { support(it, guesses) }))
+        return guesses.maxWith(compareBy({ score(it, w) }, ::appWords, ::fluency, { support(it, guesses) }))
     }
 
     private fun fluency(text: String) = maxOf(Tongue.share(text, Lang.ES), Tongue.share(text, Lang.EN))
@@ -184,10 +184,13 @@ class Dialog(
             Unknown -> if (yesNo(text) != null) 3 else 0
             is Call -> if (c.who.isEmpty) 2 else who(c.who, people())
             is Send -> if (c.who.isEmpty) 2 else who(c.who, people())
-            is Open -> if (c.app.isEmpty) 2 else appScore(c.app)
+            is Open -> if (c.app.isEmpty) 1 else appScore(c.app)
             else -> 4
         }
     }
+
+    /** "Google Maps" says more than "Google", when one ear missed the end. */
+    private fun appWords(text: String) = (parse(text).command as? Open)?.let { if (apps().find(it.app).sure) it.app.list.size else 0 } ?: 0
 
     private fun appScore(said: Words) = apps().find(said).let { if (it.apps.isEmpty()) 1 else if (it.sure) 4 else 2 }
 
@@ -330,7 +333,7 @@ class Dialog(
         val found = pool.find(name)
         val app = found.apps.singleOrNull()
         return when {
-            found.apps.isEmpty() -> confirm(say.noSuchApp(name.raw()), { done(null, Action.Simple(ShowApps)) }, change = ::otherApp)
+            found.apps.isEmpty() -> confirm(say.noSuchApp(name.raw().trimEnd('.', ',', '?', '!')), { done(null, Action.Simple(ShowApps)) }, change = ::otherApp)
             app == null -> whichApp(found.apps.take(3))
             found.sure -> done(say.opening(app.name), Action.OpenApp(app))
             else -> confirm(say.openIt(app.name), { done(say.opening(app.name), Action.OpenApp(app)) }, no = { whichApp(null) }, change = ::otherApp)

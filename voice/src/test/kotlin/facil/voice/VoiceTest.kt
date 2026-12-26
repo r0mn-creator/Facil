@@ -290,6 +290,35 @@ class VoiceTest {
         assertEquals("Abriendo YouTube.", withApps().hear("abre YouTube").say)
     }
 
+    @Test fun knowsWhatPeopleCallPopularApps() {
+        val names = mapOf("com.facebook.orca" to "Messenger", "com.instagram.android" to "Instagram", "com.zhiliaoapp.musically" to "TikTok",
+            "com.netflix.mediaclient" to "Netflix", "com.univision.prendetv" to "ViX", "com.disney.disneyplus" to "Disney+",
+            "com.amazon.avod.thirdpartyclient" to "Prime Video", "com.amazon.mShop.android.shopping" to "Amazon Shopping", "com.amazon.mp3" to "Amazon Music",
+            "com.walmart.android" to "Walmart", "com.ubercab" to "Uber", "com.ubercab.eats" to "Uber Eats", "com.google.android.gm" to "Gmail",
+            "com.wbd.stream" to "HBO Max", "com.twitter.android" to "X", "com.openai.chatgpt" to "ChatGPT", "com.squareup.cash" to "Cash App",
+            "com.infonow.bofa" to "BofA", "com.cvs.launchers.cvs" to "CVS", "com.usablenet.mobile.walgreen" to "Walgreens", "epic.mychart.android" to "MyChart",
+            "com.sirma.mobile.bible.android" to "Bible", "us.zoom.videomeetings" to "Zoom", "com.maker.clock" to "Clock", "com.maker.calc" to "Calculator")
+        val many = Apps(names.map { App(it.key, it.value) })
+        val people = People(listOf(Person("1", "Max")))
+        for ((id, said) in listOf(
+            "com.facebook.orca" to "abre Messenger", "com.instagram.android" to "abre el insta", "com.zhiliaoapp.musically" to "abre tic toc",
+            "com.netflix.mediaclient" to "pon Neflis", "com.netflix.mediaclient" to "quiero ver Netflix", "com.univision.prendetv" to "abre Univisión",
+            "com.disney.disneyplus" to "open Disney Plus", "com.amazon.avod.thirdpartyclient" to "abre Amazon Prime", "com.amazon.mShop.android.shopping" to "abre Amazon",
+            "com.amazon.mp3" to "abre Amazon Music", "com.walmart.android" to "abre gualmart", "com.ubercab" to "abre Uber", "com.ubercab.eats" to "abre Uber Eats",
+            "com.google.android.gm" to "abre mi correo", "com.google.android.gm" to "open my email", "com.wbd.stream" to "abre Max", "com.twitter.android" to "abre Twitter",
+            "com.openai.chatgpt" to "abre chat GPT", "com.squareup.cash" to "open Cash App", "com.infonow.bofa" to "abre mi banco", "com.infonow.bofa" to "open Bank of America",
+            "epic.mychart.android" to "open my chart", "com.sirma.mobile.bible.android" to "abre la Biblia", "us.zoom.videomeetings" to "abre Zoom",
+            "com.maker.clock" to "abre el reloj", "com.maker.calc" to "abre la calculadora"))
+            assertEquals(said, id, (Dialog({ people }, apps = { many }).hear(said).action as? Action.OpenApp)?.app?.id)
+        // One ear missing the end of the name does not open the wrong app, and "Google Maps" may just be "Maps" on the phone.
+        val google = Apps(listOf(App("com.google.android.googlequicksearchbox", "Google"), App("com.google.android.apps.maps", "Maps")))
+        assertEquals("Abriendo Maps.", Dialog({ people }, apps = { google }).hear(listOf("Abre Google", "Abre Google Maps.", "Abre Google y")).say)
+        assertEquals("Abriendo Google.", Dialog({ people }, apps = { google }).hear("abre Google").say)
+        assertEquals("¿Cuál: CVS o Walgreens?", Dialog({ people }, apps = { many }).hear("abre la farmacia").say)
+        for (h in listOf("llama a Max", "dile a Max que ya voy", "pon una alarma a las siete", "¿qué hora es?", "gracias"))
+            assertFalse(h, Dialog({ people }, apps = { many }).hear(h).action is Action.OpenApp)
+    }
+
     @Test fun asksWhichApp() {
         val d = withApps()
         assertEquals("¿Qué quiere abrir?", d.hear("abre").say)

@@ -12,6 +12,7 @@ import android.content.ContentUris
 import android.content.Intent
 import android.net.Uri
 import facil.voice.App
+import facil.voice.Apps
 import facil.voice.Lang
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -120,9 +121,8 @@ class World(private val context: Context) {
                 val id = it.activityInfo.packageName
                 App(id, if (id == "com.android.settings") s.phoneSet else it.loadLabel(pm).toString())
             }
-        val first = listOf("com.google.android.youtube", "com.whatsapp", "com.facebook.katana")
         (found + own).sortedWith(compareByDescending<App> { store.timesOpened(it.id) }
-            .thenBy { first.indexOf(it.id).let { i -> if (i < 0) if (!it.own) 9 else 3 else i } }.thenBy { it.name.lowercase() })
+            .thenBy { if (it.own) 3 else Apps.rank(it.id).let { r -> if (r < 3) r else r + 1 } }.thenBy { it.name.lowercase() })
     }
 
     /** Newest first. */

@@ -19,7 +19,7 @@ assistant, for people who are losing their sight.
 | Lee mis mensajes | Read my messages |
 | Dile a Ana que ya voy | Tell Ana I'm on my way |
 | Contéstale que sí | Reply yes |
-| Abre YouTube | Open YouTube |
+| Abre YouTube (o WhatsApp, Netflix, el banco…) | Open YouTube (or about 60 other popular apps, however they are pronounced) |
 | Mis aplicaciones | Show me my apps |
 | ¿Qué hora es? | What time is it? |
 | Ya tomé mis pastillas | I took my pills |

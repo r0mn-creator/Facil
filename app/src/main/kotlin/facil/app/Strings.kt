@@ -74,7 +74,7 @@ class Strings(val lang: Lang) {
     val photos get() = pick("Fotos", "Photos")
     val weather get() = pick("Clima", "Weather")
     val set get() = pick("Ajustes", "Settings")
-    val hearing get() = pick("Le escucho", "I’m listening")
+    val hearing get() = pick("Escuchando", "Listening")
     val type get() = pick("Escriba, o use el micrófono del teclado", "Type, or use the keyboard’s microphone")
     val others get() = pick("Otras frases", "More phrases")
     val go get() = pick("Listo", "OK")

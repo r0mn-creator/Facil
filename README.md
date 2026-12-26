@@ -45,6 +45,19 @@ assistant, for people who are losing their sight.
 Fácil is not an emergency service. Asking for help contacts family, so it should not be
 anyone's only way to get help.
 
+## The keyboard
+
+Fácil brings its own keyboard, and it works in every app. It has the usual letters, large, and one big button: hold it, talk, let go.
+The words appear while they are being said, and are read back at the end. Nothing listens unless the button is held.
+
+- "borra" takes back the last thing said, "otra vez" starts over, "cambia domingo por lunes" fixes a word, "listo" closes the keyboard.
+- Hold a vowel for its accent.
+- Phone numbers get a number pad and are read digit by digit.
+- Passwords are typed with the letters and never read aloud.
+- Nothing that is typed or said is kept or sent anywhere, and "Listo" never sends a message.
+
+Turn it on during setup, or later in Ajustes.
+
 ## Messages
 
 Fácil reads and sends text messages next to the phone's own messaging app, which keeps

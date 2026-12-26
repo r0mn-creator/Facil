@@ -672,7 +672,10 @@ private fun Brain.SettingsScreen() {
         { group(s.style, Modifier.weight(1f), listOf(s.L to HomeStyle.LIST, s.Q to HomeStyle.SQUARES, s.F to HomeStyle.FAMILY).map { (n, v) -> Triple(n, style == v) { pickStyle(v) } }) },
         { group(s.colour, Modifier.weight(1f), listOf("A" to Look.YELLOW, "B" to Look.WHITE, "C" to Look.CREAM).map { (n, v) -> Triple(n, look == v) { pickLook(v) } }) },
         { group(s.voice, Modifier.weight(1f), listOf(s.slow to .7f, s.norm to .85f, s.fast to 1.05f).map { (n, v) -> Triple(n, rate == v) { pickRate(v) } }) },
-        { group(s.echo, Modifier.weight(1f), listOf(s.yes to true, s.off to false).map { (n, v) -> Triple(n, echo == v) { pickEcho(v) } }) },
+        {
+            if (roles[3]) group(s.echo, Modifier.weight(1f), listOf(s.yes to true, s.off to false).map { (n, v) -> Triple(n, echo == v) { pickEcho(v) } })
+            else group(s.s4, Modifier.weight(1f), listOf(Triple(s.useKeyboard, false) { role(3) }))
+        },
         {
             val p = loading
             if (!pack.complete) Key(if (p == null) s.fetch else s.fetching((p * 100).toInt()), null, if (split == Split.DESK) Modifier.weight(1f) else Modifier.height(25.u), Kind.STRONG, 9) { fetchVoice() }

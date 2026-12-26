@@ -113,6 +113,7 @@ class Strings(val lang: Lang) {
     val letters get() = pick("Letras", "Letters")
     val echo get() = pick("Teclado: decir cada palabra", "Keyboard: say each word")
     val off get() = pick("No", "No")
+    val useKeyboard get() = pick("Usar el teclado Fácil", "Use the Fácil keyboard")
     val chooseKeyboard get() = pick("Toque Fácil para prenderlo. Luego regrese aquí.", "Touch Fácil to turn it on. Then come back here.")
     val need get() = pick("¿Qué necesita?", "What do you need?")
     val cb get() = pick("Regresar la llamada", "Call back")

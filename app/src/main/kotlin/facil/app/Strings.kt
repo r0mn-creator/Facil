@@ -17,6 +17,7 @@ class Strings(val lang: Lang) {
     val phoneSet get() = pick("Ajustes del teléfono", "Phone settings")
     val home get() = pick("Inicio", "Home")
     val more get() = pick("Más", "More")
+    val before get() = pick("Antes", "Before")
     val apps get() = pick("Apps", "Apps")
     val appsT get() = pick("Aplicaciones", "Apps")
     fun newm(n: Int) = pick(if (n == 1) "1 nuevo" else "$n nuevos", "$n new")

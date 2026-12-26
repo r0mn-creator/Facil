@@ -75,16 +75,45 @@ fun Brain.Now() = when (at) {
 
 /** Back, Home and Talk, in the same place on every screen. */
 @Composable
-private fun Brain.Bar() = Line(Modifier.height(25.u)) {
-    Key(s.back, Icons.back, Modifier.weight(1f).fillMaxHeight(), size = 9, iconSize = 12, tall = true, lines = 1) { back() }
-    Key(s.home, Icons.home, Modifier.weight(1f).fillMaxHeight(), size = 9, iconSize = 12, tall = true, lines = 1) { home() }
-    Key(s.talk, Icons.mic, Modifier.weight(1.2f).fillMaxHeight(), Kind.STRONG, 9, 12, tall = true, lines = 1) { talk() }
+private fun Brain.Bar() = Three(25,
+    { Key(s.back, Icons.back, it, size = 9, iconSize = 12, tall = true, lines = 1) { back() } },
+    { Key(s.home, Icons.home, it, size = 9, iconSize = 12, tall = true, lines = 1) { home() } },
+    { Key(s.talk, Icons.mic, it, Kind.STRONG, 9, 12, tall = true, lines = 1) { talk() } })
+
+/** Three buttons in a row, the last a little bigger, or above each other at the side of a wide, low half. */
+@Composable
+private fun Three(height: Number, a: @Composable (Modifier) -> Unit, b: @Composable (Modifier) -> Unit, c: @Composable (Modifier) -> Unit) {
+    if (split == Split.DESK) Column(Modifier.fillMaxHeight(), Arrangement.spacedBy(2.6.u)) { a(Modifier.weight(1f)); b(Modifier.weight(1f)); c(Modifier.weight(1.2f)) }
+    else Line(Modifier.height(height.u)) { a(Modifier.weight(1f).fillMaxHeight()); b(Modifier.weight(1f).fillMaxHeight()); c(Modifier.weight(1.2f).fillMaxHeight()) }
 }
+
+/** Rows to a page in a list, few enough that each stays tall. */
+private val rows @Composable @ReadOnlyComposable get() = if (split == Split.DESK) 2 else 3
 
 /** A row button: icon over a word. */
 @Composable
-private fun RowScope.Small(text: String, icon: Icon, kind: Kind = Kind.LINE, weight: Float = 1f, act: () -> Unit) =
-    Key(text, icon, Modifier.weight(weight).fillMaxHeight(), kind, 8.4, 10.5, tall = true, lines = 1, act = act)
+private fun RowScope.Small(text: String, icon: Icon, kind: Kind = Kind.LINE, weight: Float = 1f, big: Boolean = halves, act: () -> Unit) =
+    Key(text, icon, Modifier.weight(weight).fillMaxHeight(), kind, if (big) 11 else 8.4, if (big) 18 else 10.5, tall = true, lines = 1, act = act)
+
+/** Two halves leave room to spare next to a list, so what goes with it can be bigger. */
+private val halves @Composable @ReadOnlyComposable get() = split == Split.SIDE || split == Split.DESK
+
+/** The row of [Small] buttons that goes with a list. One that is [alone] does not stretch across a wide half. */
+@Composable
+private fun Foot(alone: Boolean = false, content: @Composable RowScope.() -> Unit) =
+    Line((if (alone && split == Split.DESK) Modifier.fillMaxWidth(.6f) else Modifier).height(if (halves) 44.u else 25.u), content)
+
+/** A page of a list from top to bottom, or next to each other in a wide, low half. */
+@Composable
+private fun <T> ColumnScope.Rows(here: List<T>, row: @Composable (T, Modifier) -> Unit) {
+    if (split == Split.DESK) Line(Modifier.weight(1f)) {
+        for (x in here) row(x, Modifier.weight(1f).fillMaxHeight())
+        repeat(rows - here.size) { Spacer(Modifier.weight(1f)) }
+    } else {
+        for (x in here) row(x, Modifier.weight(1f))
+        repeat(rows - here.size) { Spacer(Modifier.weight(1f)) }
+    }
+}
 
 /** So many to a page, going round to the start after the last. */
 private fun <T> Brain.paged(all: List<T>, size: Int): List<T> {
@@ -104,7 +133,7 @@ private fun Brain.LangScreen() = Screen(setOf(0),
     { Words("Fácil", 24, Modifier.weight(.6f), paint.main) },
     { Key("Español", null, Modifier.weight(1f), Kind.MAIN, 19) { choose(Lang.ES) } },
     { Key("English", null, Modifier.weight(1f), Kind.MAIN, 19) { choose(Lang.EN) } },
-)
+    across = true)
 
 @Composable
 private fun Brain.SetupScreen() {
@@ -113,7 +142,7 @@ private fun Brain.SetupScreen() {
         *names.mapIndexed<Pair<String, Icon>, Piece> { i, (n, icon) ->
             { Key(n, if (roles[i]) Icons.tick else icon, Modifier.weight(1f), if (roles[i]) Kind.GO else Kind.LINE, 13) { role(i) } }
         }.toTypedArray(),
-        { Key(s.start, Icons.next, Modifier.weight(1f), if (roles.all { it }) Kind.MAIN else Kind.STRONG, 13) { start() } })
+        { Key(s.start, Icons.next, Modifier.weight(1f), if (roles.all { it }) Kind.MAIN else Kind.STRONG, 13) { start() } }, across = true)
 }
 
 /* ---- Home ---- */
@@ -138,11 +167,13 @@ private fun Brain.HomeScreen() {
     val middle: Piece = {
         when (style) {
             HomeStyle.LIST -> {
-                val big = Modifier.weight(1f)
-                Key(s.call, Icons.phone, big, Kind.GO, 14, start = true, small = called) { openBook() }
-                Key(s.msgs, Icons.message, big, if (fresh > 0) Kind.MAIN else Kind.STRONG, 14, start = true, small = new) { openMsgs() }
-                Key(s.meds, Icons.pill, big, Kind.LINE, 14, start = true, small = next, lines = 1) { openMeds() }
-                Key(s.help, Icons.help, big, Kind.STOP, 14, start = true) { help() }
+                val keys = listOf<@Composable (Modifier) -> Unit>(
+                    { Key(s.call, Icons.phone, it, Kind.GO, 14, start = true, small = called) { openBook() } },
+                    { Key(s.msgs, Icons.message, it, if (fresh > 0) Kind.MAIN else Kind.STRONG, 14, start = true, small = new) { openMsgs() } },
+                    { Key(s.meds, Icons.pill, it, Kind.LINE, 14, start = true, small = next, lines = 1) { openMeds() } },
+                    { Key(s.help, Icons.help, it, Kind.STOP, 14, start = true) { help() } })
+                if (split == Split.DESK) for (two in keys.chunked(2)) Line(Modifier.weight(1f)) { for (k in two) k(Modifier.weight(1f).fillMaxHeight()) }
+                else for (k in keys) k(Modifier.weight(1f))
             }
             HomeStyle.SQUARES -> {
                 Line(Modifier.weight(1f)) {
@@ -169,8 +200,14 @@ private fun Brain.HomeScreen() {
         val p = loading
         if (p != null) Words(s.fetching((p * 100).toInt()), 6.6, Modifier.fillMaxWidth(), lines = 1)
     }
-    if (split == Split.SIDE) Screen(setOf(0, 1), clock, { Key(s.talk, Icons.mic, Modifier.weight(1f), Kind.STRONG, 18, 40, true) { talk() } }, hint, middle)
-    else Screen(setOf(0), clock, hint, middle, { Key(s.talk, Icons.mic, Modifier.height(25.u), Kind.STRONG, 14) { talk() } })
+    if (split == Split.DESK) Screen(setOf(0), {
+        Line(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f)) { clock() }
+            Key(s.talk, Icons.mic, Modifier.weight(1f).fillMaxHeight(), Kind.STRONG, 18, 40, true) { talk() }
+        }
+    }, hint, middle)
+    else if (split == Split.SIDE) Screen(setOf(0, 1), clock, { Key(s.talk, Icons.mic, Modifier.weight(1f), Kind.STRONG, 18, 40, true) { talk() } }, hint, middle)
+    else Screen(setOf(0), clock, hint, middle, { Key(s.talk, Icons.mic, Modifier.height(28.u), Kind.STRONG, 14) { talk() } })
 }
 
 /** Up to four people, two by two. [extra] fills the first empty place. */
@@ -201,7 +238,7 @@ private fun Brain.BookScreen() {
     Screen(setOf(0, 2),
         {
             val m = missed
-            if (m == null) Title(s.who) else Key(s.missed(m.name), Icons.phone, Modifier.height(27.u), Kind.GO, 9.4, 13, small = s.cb) { callBack() }
+            if (m == null) Title(s.who) else Key(s.missed(m.name), Icons.phone, if (split == Split.DESK) Modifier.fillMaxWidth(.6f).height(46.u) else Modifier.height(27.u), Kind.GO, 9.4, 13, small = s.cb) { callBack() }
         },
         {
             val here = paged(all, 4)
@@ -210,12 +247,12 @@ private fun Brain.BookScreen() {
             }
         },
         {
-            Line(Modifier.height(22.u)) {
+            Foot {
                 Small(s.dial, Icons.keypad) { dial() }
                 if (all.size > 4) Small(s.more, Icons.next, Kind.STRONG) { more() }
             }
         },
-        { Bar() })
+        bar = { Bar() })
 }
 
 @Composable
@@ -236,7 +273,7 @@ private fun Brain.PersonScreen() {
                 if (c.video != null) Small(s.video, Icons.video) { call(c, true) }
             }
         },
-        { Bar() })
+        across = true, bar = { Bar() })
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -245,11 +282,13 @@ private fun Brain.EditScreen() {
     val d = draft ?: return
     val typing = WindowInsets.isImeVisible
     val old = rememberPicture(d.uri, 480)
+    val family = @Composable { m: Modifier -> Key(s.isFamily, if (d.family) Icons.tick else Icons.add, m, if (d.family) Kind.MAIN else Kind.LINE, 9.4, 13) { draft = d.copy(family = !d.family) } }
     Screen(setOf(0, 2),
         {
             if (!typing) Line(Modifier.weight(1f)) {
                 Face(d.name, d.id.orEmpty(), d.photo ?: old, Modifier.weight(1f).fillMaxHeight(), 36)
                 Key(s.photo, Icons.pictures, Modifier.weight(1f).fillMaxHeight(), tall = true, size = 9) { hands?.pickPhoto() }
+                if (split == Split.DESK) family(Modifier.weight(1f).fillMaxHeight())
             }
         },
         {
@@ -259,14 +298,14 @@ private fun Brain.EditScreen() {
                 Field(s.aka, d.aka, type = KeyboardOptions(imeAction = ImeAction.Done)) { draft = d.copy(aka = it) }
             }
         },
-        { if (!typing) Key(s.isFamily, if (d.family) Icons.tick else Icons.add, Modifier.height(18.u), if (d.family) Kind.MAIN else Kind.LINE, 8.4, 10, lines = 1) { draft = d.copy(family = !d.family) } },
+        { if (!typing && split != Split.DESK) family(Modifier.height(27.u)) },
         {
-            Line(Modifier.height(22.u)) {
-                Small(s.back, Icons.back) { back() }
-                if (d.id != null && !typing) Small(if (sure) s.delSure else s.del, Icons.cross, Kind.STOP) { deleteDraft() }
-                Small(s.save, Icons.tick, Kind.GO) { saveDraft() }
+            Line(Modifier.height(if (split == Split.DESK && !typing) 60.u else 24.u)) {
+                Small(s.back, Icons.back, big = false) { back() }
+                if (d.id != null && !typing) Small(if (sure) s.delSure else s.del, Icons.cross, Kind.STOP, big = false) { deleteDraft() }
+                Small(s.save, Icons.tick, Kind.GO, big = false) { saveDraft() }
             }
-        })
+        }, across = true)
 }
 
 @Composable
@@ -280,12 +319,12 @@ private fun Brain.DialScreen() = Screen(setOf(0, 2),
         }
     },
     {
-        Line(Modifier.height(27.u)) {
+        Foot {
             Small(s.del, Icons.prev) { erase() }
             Small(s.call, Icons.phone, Kind.GO, 1.45f) { dialNow() }
         }
     },
-    { Bar() })
+    bar = { Bar() })
 
 /* ---- Calls ---- */
 
@@ -306,7 +345,7 @@ private fun Brain.CallingScreen() {
             val on = call?.speaker == true
             if (call != null) Key(if (on) s.spkOn else s.spk, Icons.speaker, Modifier.weight(.4f), if (on) Kind.MAIN else Kind.LINE, lines = 1) { speaker(!on) }
         },
-        { Key(s.hang, Icons.cross, Modifier.weight(.7f), Kind.STOP, 17, 22) { hang() } })
+        { Key(s.hang, Icons.cross, Modifier.weight(.7f), Kind.STOP, 17, 22) { hang() } }, across = true)
 }
 
 @Composable
@@ -322,7 +361,7 @@ private fun Brain.IncomingScreen() {
         { Face(c, Modifier.weight(.9f).fillMaxWidth(), 60, 900) },
         { Key(s.ans, Icons.phone, Modifier.weight(.9f), Kind.GO, 15, 24) { answerCall() } },
         { Words(s.orSay, 6.6, Modifier.fillMaxWidth(), lines = 1) },
-        { Key(s.no, Icons.cross, Modifier.weight(.45f), Kind.STOP) { hang() } })
+        { Key(s.no, Icons.cross, Modifier.weight(.45f), Kind.STOP) { hang() } }, across = true)
 }
 
 /* ---- Messages ---- */
@@ -345,23 +384,22 @@ private fun Brain.MsgsScreen() {
         { Title(s.msgs) },
         {
             Column(Modifier.weight(1f), Arrangement.spacedBy(2.6.u)) {
-                val here = paged(all, 3)
+                val here = paged(all, rows)
                 if (here.isEmpty()) Words(s.empty, 9.4, Modifier.weight(1f).fillMaxWidth())
-                for ((c, t) in here) {
+                else Rows(here) { (c, t), m ->
                     val n = fresh(c)
-                    Key(c.name, null, Modifier.weight(1f), if (n > 0) Kind.MAIN else Kind.LINE, 11.5, small = if (n > 0) s.newm(n) else moment(t.date), start = true,
+                    Key(c.name, null, m, if (n > 0) Kind.MAIN else Kind.LINE, 11.5, small = if (n > 0) s.newm(n) else moment(t.date), start = true,
                         before = { Face(c, Modifier.size(19.u).clip(CircleShape), 11, 200) }) { openTalk(c) }
                 }
-                if (here.isNotEmpty()) repeat(3 - here.size) { Spacer(Modifier.weight(1f)) }
             }
         },
         {
-            Line(Modifier.height(22.u)) {
+            Foot(all.size <= rows) {
                 Small(s.write, Icons.add) { openBook() }
-                if (all.size > 3) Small(s.more, Icons.next, Kind.STRONG) { more() }
+                if (all.size > rows) Small(s.more, Icons.next, Kind.STRONG) { more() }
             }
         },
-        { Bar() })
+        bar = { Bar() })
 }
 
 @Composable
@@ -386,15 +424,15 @@ private fun Brain.ConvScreen() {
                 BasicText(m.body, style = TextStyle(paint.fg, with(LocalDensity.current) { 11.4.u.toSp() }, FontWeight.Bold, fontFamily = atkinson, lineHeight = 1.25.em))
             }
         },
-        { Key(s.reply, Icons.mic, Modifier.height(25.u), Kind.GO, 13, 15, lines = 1) { write(c) } },
+        { Key(s.reply, Icons.mic, Modifier.height(if (split == Split.DESK) 46.u else 25.u), Kind.GO, 13, 15, lines = 1) { write(c) } },
         {
-            Line(Modifier.height(22.u)) {
-                if (index > 0) Small(s.older, Icons.prev) { turnPage(-1) }
-                Small(s.rep, Icons.speaker) { read() }
-                if (index < all.lastIndex) Small(s.newer, Icons.next) { turnPage(1) }
+            Line(Modifier.height(if (split == Split.DESK) 40.u else 25.u)) {
+                if (index > 0) Small(s.older, Icons.prev, big = false) { turnPage(-1) }
+                Small(s.rep, Icons.speaker, big = false) { read() }
+                if (index < all.lastIndex) Small(s.newer, Icons.next, big = false) { turnPage(1) }
             }
         },
-        { Bar() })
+        bar = { Bar() })
 }
 
 @Composable
@@ -409,7 +447,7 @@ private fun Brain.AlertScreen() {
         },
         { Face(c, Modifier.weight(1f).fillMaxWidth(), 60, 900) },
         { Key(s.read, Icons.speaker, Modifier.weight(.8f), Kind.MAIN, 17, 22) { openTalk(c) } },
-        { Key(s.later, null, Modifier.weight(.4f), size = 12) { home() } })
+        { Key(s.later, null, Modifier.weight(.4f), size = 12) { home() } }, across = true)
 }
 
 @Composable
@@ -448,20 +486,19 @@ private fun Brain.TalkScreen() {
             if (yesNo) Line(Modifier.weight(if (typing) .8f else 1f)) {
                 Key(ts.yes, Icons.tick, Modifier.weight(1f).fillMaxHeight(), Kind.GO, 20, 30, true, lines = 1) { yes() }
                 Key(ts.nope, Icons.cross, Modifier.weight(1f).fillMaxHeight(), Kind.STOP, 20, 30, true, lines = 1) { no() }
-            } else if (!typing) Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(1.6.u)) {
-                for (i in 0..2) phrases[(hints * 3 + i).mod(phrases.size)].let { p -> Chip(p, false, Modifier.fillMaxWidth().height(14.u)) { try_(p) } }
-                Chip(ts.others, false, Modifier.fillMaxWidth().height(14.u)) { moreHints() }
+            } else if (!typing) Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.u)) {
+                val here = (0..2).map { phrases[(hints * 3 + it).mod(phrases.size)] }.map { p -> p to { try_(p) } } + (ts.others to { moreHints() })
+                for (two in here.chunked(2)) Line(Modifier.height(if (split == Split.DESK) 40.u else 23.u)) { for ((p, act) in two) Chip(p, false, Modifier.weight(1f).fillMaxHeight(), act = act) }
             }
         },
-        {
-            if (!typing) Line(Modifier.height(27.u)) {
-                Key(ts.back, Icons.back, Modifier.weight(1f).fillMaxHeight(), size = 9, iconSize = 12, tall = true, lines = 1) { back() }
-                Key(ts.home, Icons.home, Modifier.weight(1f).fillMaxHeight(), size = 9, iconSize = 12, tall = true, lines = 1) { home() }
-                val swell by animateFloatAsState(if (on) 1f + level * .5f else 1f, label = "")
-                Key(if (on) ts.hearing else ts.talk, null, Modifier.weight(1.2f).fillMaxHeight(), if (on) Kind.MAIN else Kind.STRONG, 9, tall = true, lines = 1,
-                    before = { Draw(Icons.mic, 12, if (on) paint.on else paint.main, Modifier.graphicsLayer { scaleX = swell; scaleY = swell }) }) { listen() }
-            }
-        })
+        bar = if (typing) null else { {
+            val swell by animateFloatAsState(if (on) 1f + level * .5f else 1f, label = "")
+            Three(27,
+                { Key(ts.back, Icons.back, it, size = 9, iconSize = 12, tall = true, lines = 1) { back() } },
+                { Key(ts.home, Icons.home, it, size = 9, iconSize = 12, tall = true, lines = 1) { home() } },
+                { Key(if (on) ts.hearing else ts.talk, null, it, if (on) Kind.MAIN else Kind.STRONG, 9, tall = true, lines = 1,
+                    before = { Draw(Icons.mic, 12, if (on) paint.on else paint.main, Modifier.graphicsLayer { scaleX = swell; scaleY = swell }) }) { listen() } })
+        } })
 }
 
 /* ---- Medicine ---- */
@@ -473,22 +510,20 @@ private fun Brain.MedsScreen() {
         { Title(if (all.isNotEmpty() && nextMed == null) s.allDone else s.meds) },
         {
             Column(Modifier.weight(1f), Arrangement.spacedBy(2.6.u)) {
-                val here = paged(all, 3)
-                for (m in here) {
+                Rows(paged(all, rows)) { m, place ->
                     val done = m.taken()
-                    Key(m.name, if (done) Icons.tick else Icons.pill, Modifier.weight(1f), if (done) Kind.LINE else Kind.MAIN, 11.5, 15,
+                    Key(m.name, if (done) Icons.tick else Icons.pill, place, if (done) Kind.LINE else Kind.MAIN, 11.5, 15,
                         small = "${time(m.time)} · ${if (done) s.taken else s.next}", start = true) { open(m) }
                 }
-                repeat(3 - here.size) { Spacer(Modifier.weight(1f)) }
             }
         },
         {
-            Line(Modifier.height(22.u)) {
+            Foot(all.size <= rows) {
                 Small(s.mAdd, Icons.add) { addMed() }
-                if (all.size > 3) Small(s.more, Icons.next, Kind.STRONG) { more() }
+                if (all.size > rows) Small(s.more, Icons.next, Kind.STRONG) { more() }
             }
         },
-        { Bar() })
+        bar = { Bar() })
 }
 
 @Composable
@@ -504,8 +539,8 @@ private fun Brain.MedScreen() {
             }
         },
         { Key(s.took, Icons.tick, Modifier.weight(.6f), Kind.GO, 14) { took() } },
-        { if (due) Key(s.medLater, null, Modifier.weight(.34f), lines = 1) { later() } else Key(if (sure) s.delSure else s.del, null, Modifier.weight(.24f), Kind.STOP, 8, lines = 1) { deleteMed() } },
-        { if (!due) Bar() })
+        { if (due) Key(s.medLater, null, Modifier.weight(.34f), lines = 1) { later() } else Key(if (sure) s.delSure else s.del, null, Modifier.weight(.34f), Kind.STOP, 11, lines = 1) { deleteMed() } },
+        across = true, bar = if (due) null else { { Bar() } })
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -531,7 +566,7 @@ private fun Brain.MedAddScreen() {
                 Small(s.back, Icons.back) { back() }
                 Small(s.save, Icons.tick, Kind.GO) { saveMed() }
             }
-        })
+        }, across = true)
 }
 
 /* ---- Help ---- */
@@ -542,12 +577,12 @@ private fun Brain.HelpScreen() = CompositionLocalProvider(LocalPaint provides Pa
     if (h == null) Screen(setOf(0),
         { Words(s.noFamily, 13, Modifier.weight(.6f), lines = 4) },
         { Key(s.call911, Icons.phone, Modifier.weight(1f), Kind.MAIN, 15, 24, true) { emergency() } },
-        { Key(s.cancel, Icons.cross, Modifier.weight(.55f), Kind.BLACK, 15) { cancelHelp() } })
+        { Key(s.cancel, Icons.cross, Modifier.weight(.55f), Kind.BLACK, 15) { cancelHelp() } }, across = true)
     else Screen(setOf(0, 1),
         { Words("${s.hc} $h", 14, Modifier.fillMaxWidth(), lines = 3) },
         { Words("$count", 62, Modifier.weight(1f), lines = 1) },
         { Words(s.where, 8.6, Modifier.fillMaxWidth(), lines = 3) },
-        { Key(s.cancel, Icons.cross, Modifier.weight(.55f), Kind.BLACK, 15) { cancelHelp() } })
+        { Key(s.cancel, Icons.cross, Modifier.weight(.55f), Kind.BLACK, 15) { cancelHelp() } }, across = true)
 }
 
 /* ---- Apps ---- */
@@ -577,13 +612,19 @@ private fun Brain.AppsScreen() {
         {
             Column(Modifier.weight(1f), Arrangement.spacedBy(2.6.u)) {
                 val here = paged(apps, 6)
-                for (r in 0..2) Line(Modifier.weight(1f)) {
-                    for (i in r * 2..r * 2 + 1) here.getOrNull(i)?.let { AppTile(it, Modifier.weight(1f).fillMaxHeight()) } ?: Spacer(Modifier.weight(1f))
+                val wide = if (split == Split.DESK) 3 else 2
+                for (r in 0 until 6 / wide) Line(Modifier.weight(1f)) {
+                    for (i in r * wide until (r + 1) * wide) here.getOrNull(i)?.let { AppTile(it, Modifier.weight(1f).fillMaxHeight()) } ?: Spacer(Modifier.weight(1f))
                 }
             }
         },
-        { if (pages > 1) Key("${s.more} · ${page.mod(pages) + 1}/$pages", Icons.next, Modifier.height(20.u), Kind.STRONG, 9.6, 11, lines = 1) { more() } },
-        { Bar() })
+        {
+            if (pages > 1) Foot {
+                Small(s.before, Icons.prev) { more(-1) }
+                Small("${s.more} · ${page.mod(pages) + 1}/$pages", Icons.next, Kind.STRONG) { more() }
+            }
+        },
+        bar = { Bar() })
 }
 
 @Composable
@@ -606,12 +647,12 @@ private fun Brain.PhotosScreen() {
             }
         },
         {
-            if (all != null && all.size > 1) Line(Modifier.height(25.u)) {
+            if (all != null && all.size > 1) Foot {
                 Small(s.older, Icons.prev) { more(1) }
                 Small(s.newer, Icons.next) { more(-1) }
             }
         },
-        { Bar() })
+        bar = { Bar() })
 }
 
 /* ---- Settings ---- */
@@ -626,14 +667,14 @@ private fun Brain.SettingsScreen() {
     }
     val loading by pack.progress.collectAsState()
     Screen(setOf(0, 1, 2),
-        { Title(s.set) },
+        { if (split != Split.DESK) Title(s.set) },
         { group(s.language, Modifier.weight(1f), listOf(Triple("Español", lang == Lang.ES) { pickLang(Lang.ES) }, Triple("English", lang == Lang.EN) { pickLang(Lang.EN) })) },
         { group(s.style, Modifier.weight(1f), listOf(s.L to HomeStyle.LIST, s.Q to HomeStyle.SQUARES, s.F to HomeStyle.FAMILY).map { (n, v) -> Triple(n, style == v) { pickStyle(v) } }) },
         { group(s.colour, Modifier.weight(1f), listOf("A" to Look.YELLOW, "B" to Look.WHITE, "C" to Look.CREAM).map { (n, v) -> Triple(n, look == v) { pickLook(v) } }) },
         { group(s.voice, Modifier.weight(1f), listOf(s.slow to .7f, s.norm to .85f, s.fast to 1.05f).map { (n, v) -> Triple(n, rate == v) { pickRate(v) } }) },
         {
             val p = loading
-            if (!pack.complete) Key(if (p == null) s.fetch else s.fetching((p * 100).toInt()), null, Modifier.height(17.u), Kind.STRONG, 7.4, lines = 1) { fetchVoice() }
+            if (!pack.complete) Key(if (p == null) s.fetch else s.fetching((p * 100).toInt()), null, if (split == Split.DESK) Modifier.weight(1f) else Modifier.height(25.u), Kind.STRONG, 9) { fetchVoice() }
         },
-        { Bar() })
+        across = true, bar = { Bar() })
 }

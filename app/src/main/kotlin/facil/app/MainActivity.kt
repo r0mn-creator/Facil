@@ -64,8 +64,9 @@ class MainActivity : ComponentActivity(), Hands {
                 val h = maxHeight
                 val book = fold?.orientation == FoldingFeature.Orientation.VERTICAL
                 val room = when {
+                    fold != null && !book && w >= 600.dp -> Room(minOf(w * .0055f, h * .0048f), Split.DESK, 28.dp)
                     fold != null && !book -> Room(minOf(w * .01f, h * .00435f), Split.STACK, 28.dp)
-                    book || w > h * 1.1f && w >= 600.dp -> Room(minOf(w * .005f, h * .0087f), Split.SIDE, if (book) 28.dp else 20.dp)
+                    book || w > h * .75f && w >= 600.dp -> Room(minOf(w * .005f, h * .0087f), Split.SIDE, if (book) 28.dp else 20.dp)
                     else -> Room(minOf(w * .01f, h * .0052f), Split.ONE, 0.dp)
                 }
                 CompositionLocalProvider(LocalRoom provides room) {

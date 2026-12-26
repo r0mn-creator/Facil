@@ -63,8 +63,11 @@ val alarm = c(0xA3170E)
 /** For apps, and for people without a picture. */
 val tiles = listOf(c(0xFFD83D), c(0x7BE08A), c(0xFFB38A), c(0x9FD0FF), c(0xE3B7FF), c(0xFFF6DC))
 
-/** How the window is used: all in one column, two halves next to each other, or two above each other on a half-closed phone. */
-enum class Split { ONE, SIDE, STACK }
+/**
+ * How the window is used: all in one column, two halves next to each other, or two above each other on a half-closed phone.
+ * In DESK those two are wide and low, so things to touch go next to each other instead of becoming thin strips.
+ */
+enum class Split { ONE, SIDE, STACK, DESK }
 
 /** [u] is a hundredth of the width of a column. Every size is given in it, so everything grows with the screen. */
 class Room(val u: Dp, val split: Split, val gap: Dp)
@@ -79,24 +82,38 @@ val paint @Composable @ReadOnlyComposable get() = LocalPaint.current
 /**
  * One screen, as a list of pieces from top to bottom. When there are two halves, the pieces in
  * [first] (what is going on) go in one and the rest (what to touch) in the other, so nothing lies across a hinge.
+ * [bar] comes last. [across] puts what to touch side by side when the half is wide and low.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Screen(first: Set<Int>, vararg pieces: @Composable ColumnScope.() -> Unit) {
+fun Screen(first: Set<Int>, vararg pieces: @Composable ColumnScope.() -> Unit, across: Boolean = false, bar: (@Composable ColumnScope.() -> Unit)? = null) {
     val room = LocalRoom.current
     val (a, b) = pieces.toList().withIndex().partition { it.index in first }
     val column = @Composable { m: Modifier, l: List<@Composable ColumnScope.() -> Unit> ->
         Column(m, Arrangement.spacedBy(2.6.u, Alignment.CenterVertically), Alignment.CenterHorizontally) { l.forEach { it() } }
     }
     val side = Modifier.fillMaxSize().padding(vertical = 2.5.u, horizontal = maxOf(2.5.u, 16.dp))
+    // The keyboard takes the lower half for itself, so everything else shares the upper one: the first pieces
+    // take what they need. The halves stay where they are in the tree, or the field would lose its focus.
+    val squeezed = WindowInsets.isImeVisible
+    val between = Arrangement.spacedBy(if (squeezed) 2.6.u else room.gap)
     when {
-        room.split == Split.ONE || b.isEmpty() || a.isEmpty() -> column(side, pieces.toList())
+        room.split == Split.ONE || b.isEmpty() || a.isEmpty() -> column(side, pieces.toList() + listOfNotNull(bar))
         room.split == Split.SIDE -> Row(side, Arrangement.spacedBy(room.gap)) {
             column(Modifier.weight(1f).fillMaxHeight(), a.map { it.value })
-            column(Modifier.weight(1f).fillMaxHeight(), b.map { it.value })
+            column(Modifier.weight(1f).fillMaxHeight(), b.map { it.value } + listOfNotNull(bar))
         }
-        else -> Column(side, Arrangement.spacedBy(room.gap)) {
-            column(Modifier.weight(1f).fillMaxWidth(), a.map { it.value })
-            column(Modifier.weight(1f).fillMaxWidth(), b.map { it.value })
+        room.split == Split.DESK -> Column(side, between) {
+            column((if (squeezed) Modifier else Modifier.weight(1f)).fillMaxWidth(), a.map { it.value })
+            Row(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(2.6.u)) {
+                val m = Modifier.weight(1f).fillMaxHeight()
+                if (across) b.forEach { column(m, listOf(it.value)) } else column(m, b.map { it.value })
+                if (bar != null) column(Modifier.width(44.u).fillMaxHeight(), listOf(bar))
+            }
+        }
+        else -> Column(side, between) {
+            column((if (squeezed) Modifier else Modifier.weight(1f)).fillMaxWidth(), a.map { it.value })
+            column(Modifier.weight(1f).fillMaxWidth(), b.map { it.value } + listOfNotNull(bar))
         }
     }
 }

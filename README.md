@@ -9,6 +9,15 @@ assistant, for people who are losing their sight.
 > 🚧 Early work. The app runs on phones and can be built from here, but there is no release yet
 > and it has not been tried by enough people to be relied on.
 
+<p align="center"><img src="docs/demo/es-demo.gif" width="760" alt="Fácil: «¿Qué necesita?» «Llama a María» «Llamando a María»"></p>
+
+▶ **[Vea el video con sonido](docs/demo/es-demo.mp4)** · **[Watch it in English, with sound](docs/demo/en-demo.mp4)**:
+making a call, answering one, and reading and answering a text without touching the words.
+
+<p align="center"><img src="docs/demo/en-strip.png" width="760" alt="Four screens in English: home, María is calling, a message from Ana, and Fácil asking whether to send the answer"></p>
+
+<sub>Recorded from the real app. The people's names and voices are made up.</sub>
+
 ## What you can say
 
 | Español | English |

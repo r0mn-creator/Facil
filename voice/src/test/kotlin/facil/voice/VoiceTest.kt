@@ -95,6 +95,20 @@ class VoiceTest {
         assertEquals("¿Qué le quiere decir a Carlos?", dialog().apply { lastSender = carlos }.hear("contesta").say)
     }
 
+    @Test fun tellHerGoesToWhoWroteLast() {
+        for ((said, body) in listOf("Tell her I'm on my way" to "I'm on my way", "tell him that I am home" to "I am home",
+            "Let them know I am coming" to "I am coming", "text her I love you" to "I love you")) {
+            val d = dialog().apply { lastSender = ana }
+            assertTrue(said, d.hear(said).say!!.contains(": $body."))
+            assertEquals(said, Action.SendMessage(ana, body), d.hear("yes").action)
+        }
+        val d = dialog().apply { lastSender = ana }
+        d.hear("tell her")
+        d.hear("Tell her I'm on my way")
+        assertEquals("I'm on my way", (d.hear("yes").action as Action.SendMessage).text)
+        assertTrue(dialog().hear("tell her I am on my way").listen)
+    }
+
     @Test fun cancelSendsNothing() {
         val d = dialog()
         d.hear("dile a Ana que ya voy")
@@ -109,6 +123,14 @@ class VoiceTest {
         listOf("lee los mensajes de María", "¿Qué me dijo María?", "¿Qué dice mi hija?").forEach {
             assertEquals(it, Action.ReadMessages(maria), dialog().hear(it).action)
         }
+    }
+
+    @Test fun ringingInAMumble() {
+        for (guesses in listOf(listOf("And Sr", "Aswer.", "And Sr.", "answer"), listOf("Anxophone", "Answer the pphone", "Axphone", "an to the phone"),
+            listOf("Punta Esta", "Contesta")))
+            assertEquals("$guesses", Action.AnswerCall, dialog().apply { lang = Lang.EN; lastCaller = maria }.hear(guesses, Phone.RINGING).action)
+        for (guesses in listOf(listOf("sí", "no"), listOf("hola mi amor", "la mi amor"), listOf("so", "sopa"), listOf("no contestes", "contesta")))
+            assertNull("$guesses", dialog().hear(guesses, Phone.RINGING).action)
     }
 
     @Test fun ringing() {

@@ -262,20 +262,26 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
     /** The sentence, or null if nobody spoke. */
     @SuppressLint("MissingPermission")
     private suspend fun record(): FloatArray? = withContext(Dispatchers.IO) {
-        recorded()?.let { return@withContext it }
+        val fake = recorded()
         val vad = voices()
-        val mic = microphone()
+        val mic = if (fake == null) microphone() else null
         try {
-            mic.startRecording()
+            mic?.startRecording()
             var all = FloatArray(RATE * 10)
             var n = 0
             var start = -1
             val chunk = ShortArray(WINDOW)
             while (isActive) {
-                val got = mic.read(chunk, 0, WINDOW)
-                if (got <= 0) return@withContext null
+                val f = if (mic != null) {
+                    val got = mic.read(chunk, 0, WINDOW)
+                    if (got <= 0) return@withContext null
+                    FloatArray(got) { chunk[it] / 32768f }
+                } else {
+                    delay(WINDOW * 1000L / RATE)
+                    FloatArray(WINDOW) { fake!!.getOrElse(n + it) { 0f } }
+                }
+                val got = f.size
                 if (n + got > all.size) all = all.copyOf(all.size * 2)
-                val f = FloatArray(got) { chunk[it] / 32768f }
                 f.copyInto(all, n)
                 n += got
                 level.value = loud(f)
@@ -288,8 +294,7 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
             null
         } finally {
             level.value = 0f
-            runCatching { mic.stop() }
-            mic.release()
+            mic?.let { runCatching { it.stop() }; it.release() }
             vad.release()
         }
     }
@@ -298,6 +303,7 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
     private fun recorded(): FloatArray? = File(context.filesDir, "mic.raw").takeIf { BuildConfig.DEBUG && it.exists() }?.let { f ->
         val b = ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
         f.delete()
+        Log.d("Facil", "hearing a recording")
         FloatArray(b.remaining()) { b.get(it) / 32768f }
     }
 

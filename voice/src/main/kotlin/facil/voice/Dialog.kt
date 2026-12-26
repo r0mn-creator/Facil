@@ -157,9 +157,11 @@ class Dialog(
         if (phone == Phone.IDLE && (w is Waiting.ForBody || w is Waiting.ForTask)) return guesses.maxWith(compareBy(::fluency, { support(it, guesses) }))
         guesses.filter { parse(it).command == Help }.let { if (it.size * 2 >= guesses.size) return it.first() }
         if (w is Waiting.ForYes || phone == Phone.RINGING) {
-            val answers = guesses.mapNotNull { yesNo(it) }.distinct()
+            val answer = if (phone == Phone.RINGING) ::pickUp else ::yesNo
+            val answers = guesses.mapNotNull { answer(it) }.distinct()
             // "Sí" and "no" both heard: better to ask again than to guess.
             if (answers.size > 1) return ""
+            if (phone == Phone.RINGING && answers.size == 1) return guesses.first { answer(it) != null }
         }
         return guesses.maxWith(compareBy({ score(it, w) }, ::appWords, ::fluency, { support(it, guesses) }))
     }
@@ -204,11 +206,19 @@ class Dialog(
         }
     }
 
+    /** Whether to take the call that is ringing: "Aswer" or "contesta la llamara" will do. */
+    private fun pickUp(text: String): Boolean? {
+        yesNo(text)?.let { return it }
+        when (parse(text).command) { Yes, Answer -> return true; No, HangUp, Cancel -> return false; else -> {} }
+        val w = Words.of(text)
+        return true.takeIf { w.list.firstOrNull()?.key in setOf("contesta", "conteste", "answer") && w.list.size <= 4 && "no" !in w }
+    }
+
     private fun whileRinging(text: String, c: Command): Turn = when {
         c == Help || c == Emergency -> run(c, text)
         c == WhoIsIt -> ask(say.itIs(lastCaller?.name) + " " + say.answerIt)
-        c == Cancel || yesNo(text) == false -> done(null, Action.EndCall)
-        yesNo(text) == true -> done(null, Action.AnswerCall)
+        pickUp(text) == false -> done(null, Action.EndCall)
+        pickUp(text) == true -> done(null, Action.AnswerCall)
         else -> ask(say.answerIt)
     }
 
@@ -376,6 +386,11 @@ class Dialog(
             val p = about.takeIf { !c.body.isEmpty }
             return if (p != null) withBody(p, shaped(c.body)) else resolve(c.who, say.whoToWrite) { withBody(it, shaped(c.body)) }
         }
+        // "Tell her I'm on my way" is for whoever was being talked about, as "dile que ya voy" is.
+        afterThem(c)?.let {
+            val body = shaped(it)
+            return (about ?: lastSender)?.let { withBody(it, body) } ?: resolve(nothing, say.whoToWrite) { withBody(it, body) }
+        }
         val who = people().find(c.who)
         // "Escríbele a Ana ya voy": with no "que", the rest of the sentence is the message.
         val used = (who as? Who.Found)?.wordsUsed ?: (who as? Who.Several)?.wordsUsed ?: 0
@@ -387,6 +402,13 @@ class Dialog(
         if (other && who is Who.Found) return handle(who) { withBody(it, shaped(c.body)) }.let { it.copy(say = "${say.oneByOne} ${it.say}") }
         val body = if (used == 0 || rest.isEmpty) c.body else joinBody(rest, c.body)
         return handle(who) { withBody(it, shaped(body)) }
+    }
+
+    /** The message in "tell her I'm on my way", or null when a name was said. */
+    private fun afterThem(c: Send): Words? {
+        if (c.who.list.firstOrNull()?.key !in setOf("her", "him", "them")) return null
+        val rest = c.who.drop(1).let { if (it.list.firstOrNull()?.key == "know") it.drop(1) else it }
+        return if (rest.isEmpty) c.body else joinBody(rest, c.body)
     }
 
     private fun sameAgain(p: Person, rest: Words): Int =
@@ -408,6 +430,7 @@ class Dialog(
     private fun bodyOnly(said: Words): Words {
         val c = Grammar.parse(said.raw()).command
         if (c is Send && c.who.isEmpty && !c.body.isEmpty) return c.body
+        if (c is Send) afterThem(c)?.takeIf { !it.isEmpty }?.let { return it }
         // Said on its own, "que ya llegué" is only "ya llegué". A wish gets its "que" back later.
         return if (lang == Lang.ES && said.list.size > 1 && said.list[0].raw.lowercase() == "que") said.drop(1) else said
     }

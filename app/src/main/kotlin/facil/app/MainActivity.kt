@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity(), Hands {
     private var then: (() -> Unit)? = null
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { then?.invoke(); then = null }
-    private val role = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { brain.checkRoles() }
+    private val role = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { then?.invoke(); then = null }
     private val photo = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(brain::photo) }
 
     override fun onCreate(state: Bundle?) {
@@ -113,7 +113,8 @@ class MainActivity : ComponentActivity(), Hands {
         this.permissions.launch(missing.toTypedArray())
     }
 
-    override fun ask(role: String) {
+    override fun ask(role: String, then: () -> Unit) {
+        this.then = then
         val ok = if (Build.VERSION.SDK_INT >= 29) getSystemService(RoleManager::class.java).run {
             isRoleAvailable(role) && runCatching { this@MainActivity.role.launch(createRequestRoleIntent(role)) }.isSuccess
         } else false
@@ -122,6 +123,8 @@ class MainActivity : ComponentActivity(), Hands {
             else Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, packageName))
         }
     }
+
+    override fun appInfo() { runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) } }
 
     override fun pickPhoto() = photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
 }

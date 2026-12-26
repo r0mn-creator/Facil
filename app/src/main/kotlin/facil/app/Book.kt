@@ -1,13 +1,17 @@
 package facil.app
 
+import android.app.AppOpsManager
 import android.content.ContentProviderOperation
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
+import android.os.Process
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
@@ -30,6 +34,16 @@ data class Contact(
 }
 
 data class Video(val data: Uri, val type: String, val app: String)
+
+/**
+ * Since Android 15 an app that was installed from a file is refused the phone and the messages, the latter without
+ * a word, until "Allow restricted settings" is chosen in its settings.
+ */
+val Context.locked: Boolean get() = Build.VERSION.SDK_INT >= 35 && runCatching {
+    packageManager.getInstallSourceInfo(packageName).packageSource in setOf(PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE, PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
+}.getOrDefault(false) && runCatching {
+    getSystemService(AppOpsManager::class.java).unsafeCheckOpNoThrow("android:access_restricted_settings", Process.myUid(), packageName) != AppOpsManager.MODE_ALLOWED
+}.getOrDefault(true)
 
 fun Context.may(vararg permission: String) = permission.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 

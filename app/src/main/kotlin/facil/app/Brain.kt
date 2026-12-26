@@ -2,6 +2,7 @@ package facil.app
 
 import android.Manifest.permission.*
 import android.app.Application
+import android.app.role.RoleManager
 import android.content.Intent
 import android.database.ContentObserver
 import android.graphics.Bitmap
@@ -35,7 +36,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalTime
 
-enum class At { LANG, SETUP, HOME, BOOK, PERSON, EDIT, DIAL, CALLING, INCOMING, MSGS, CONV, ALERT, TALK, SENT, MEDS, MED, MEDADD, HELP, APPS, LIGHT, PHOTOS, SETTINGS }
+enum class At { LANG, SETUP, UNLOCK, HOME, BOOK, PERSON, EDIT, DIAL, CALLING, INCOMING, MSGS, CONV, ALERT, TALK, SENT, MEDS, MED, MEDADD, HELP, APPS, LIGHT, PHOTOS, SETTINGS }
 
 /** A phone book page while it is being written. */
 data class Draft(val id: String?, val name: String, val number: String, val aka: String, val family: Boolean, val photo: Bitmap? = null, val uri: Uri? = null)
@@ -43,7 +44,8 @@ data class Draft(val id: String?, val name: String, val number: String, val aka:
 /** What the activity does for the brain, since only an activity can. */
 interface Hands {
     fun ask(permissions: List<String>, then: () -> Unit)
-    fun ask(role: String)
+    fun ask(role: String, then: () -> Unit)
+    fun appInfo()
     fun pickPhoto()
 }
 
@@ -71,7 +73,8 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
     var echo by mutableStateOf(store.echo)
         private set
 
-    var at by mutableStateOf(if (store.ready) At.HOME else At.LANG)
+    // Android restarts the app when it becomes the home app, in the middle of setting up.
+    var at by mutableStateOf(if (store.ready) At.HOME else if (store.lang != null) At.SETUP else At.LANG)
         private set
     var page by mutableIntStateOf(0)
         private set
@@ -237,7 +240,8 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
     fun back() {
         when (at) {
             At.LANG, At.HOME, At.CALLING, At.INCOMING -> return
-            At.SETUP -> return go(At.LANG)
+            At.SETUP -> return if (store.ready) home() else go(At.LANG)
+            At.UNLOCK -> return setup()
             At.HELP -> return cancelHelp()
             At.MED -> if (due) return later()
             else -> if (page > 0 && at != At.PHOTOS) { mouth.hush(); page--; return }
@@ -280,18 +284,38 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun checkRoles() {
-        val home = app.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
-        roles = listOf(home == app.packageName, Calls.isPhoneApp(app), app.may(READ_SMS, SEND_SMS, RECEIVE_SMS), Keyboard.chosen(app))
+        // Newer phones hide other launchers from apps, so looking for the home app always finds this one.
+        val home = if (Build.VERSION.SDK_INT >= 29) app.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
+        else app.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName == app.packageName
+        roles = listOf(home, Calls.isPhoneApp(app), app.may(READ_SMS, SEND_SMS, RECEIVE_SMS), Keyboard.chosen(app))
     }
 
     fun role(n: Int) {
         when (n) {
-            0 -> hands?.ask("android.app.role.HOME")
-            1 -> hands?.ask("android.app.role.DIALER")
+            0 -> hands?.ask("android.app.role.HOME") { checkRoles() }
+            1 -> hands?.ask("android.app.role.DIALER") { asked(1) }
             3 -> if (Keyboard.choose(app)) say(s.chooseKeyboard)
-            else -> hands?.ask(listOf(READ_SMS, SEND_SMS, RECEIVE_SMS)) { checkRoles(); refresh() }
+            else -> hands?.ask(listOf(READ_SMS, SEND_SMS, RECEIVE_SMS)) { asked(2) }
         }
     }
+
+    fun setup() { go(At.SETUP); checkRoles() }
+
+    private var refused = 1
+
+    private fun asked(n: Int) {
+        checkRoles()
+        refresh()
+        if (roles[n] || !app.locked) return
+        refused = n
+        go(At.UNLOCK)
+        say(s.locked)
+    }
+
+    fun appInfo() { hands?.appInfo() }
+
+    /** Back from the settings of the phone: ask again for what was refused. */
+    fun unlocked() { setup(); role(refused) }
 
     fun start() {
         val all = buildList {
@@ -792,7 +816,7 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
             "mic" -> hands?.ask(listOf(RECORD_AUDIO)) { if (!app.may(RECORD_AUDIO)) tell(s.allowMic) }
             Intent.ACTION_DIAL -> dial(i.data)
             Intent.ACTION_VOICE_COMMAND -> talk()
-            Intent.ACTION_MAIN -> if (i.hasCategory(Intent.CATEGORY_HOME) && Calls.now.value == null && at !in setOf(At.LANG, At.SETUP, At.HELP)) home()
+            Intent.ACTION_MAIN -> if (i.hasCategory(Intent.CATEGORY_HOME) && Calls.now.value == null && at !in setOf(At.LANG, At.SETUP, At.UNLOCK, At.HELP)) home()
         }
     }
 

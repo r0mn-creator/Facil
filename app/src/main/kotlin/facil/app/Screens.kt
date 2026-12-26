@@ -51,6 +51,7 @@ typealias Piece = @Composable ColumnScope.() -> Unit
 fun Brain.Now() = when (at) {
     At.LANG -> LangScreen()
     At.SETUP -> SetupScreen()
+    At.UNLOCK -> UnlockScreen()
     At.HOME -> HomeScreen()
     At.BOOK -> BookScreen()
     At.PERSON -> PersonScreen()
@@ -144,6 +145,17 @@ private fun Brain.SetupScreen() {
         }.toTypedArray(),
         { Key(s.start, Icons.next, Modifier.weight(1f), if (roles.all { it }) Kind.MAIN else Kind.STRONG, 13) { start() } }, across = true)
 }
+
+@Composable
+private fun Brain.UnlockScreen() = Screen(setOf(0, 1),
+    { Title(s.locked) },
+    {
+        Column(Modifier.weight(2.4f), Arrangement.SpaceEvenly) {
+            for (step in s.unlock) Words(step, 8.6, Modifier.fillMaxWidth(), align = TextAlign.Start, lines = 3)
+        }
+    },
+    { Key(s.openSettings, Icons.gear, Modifier.weight(.8f), Kind.MAIN, 12) { appInfo() } },
+    { Key(s.didIt, Icons.tick, Modifier.weight(.8f), Kind.GO, 12) { unlocked() } }, across = true)
 
 /* ---- Home ---- */
 
@@ -677,8 +689,14 @@ private fun Brain.SettingsScreen() {
             else group(s.s4, Modifier.weight(1f), listOf(Triple(s.useKeyboard, false) { role(3) }))
         },
         {
+            // Side by side, so that the choices above never shrink into thin buttons.
             val p = loading
-            if (!pack.complete) Key(if (p == null) s.fetch else s.fetching((p * 100).toInt()), null, if (split == Split.DESK) Modifier.weight(1f) else Modifier.height(25.u), Kind.STRONG, 9) { fetchVoice() }
+            val missing = !roles.take(3).all { it }
+            if (missing || !pack.complete) Line(if (split == Split.DESK) Modifier.weight(1f) else Modifier.height(22.u)) {
+                val m = Modifier.weight(1f).fillMaxHeight()
+                if (missing) Key(s.finish, null, m, Kind.STRONG, 8) { setup() }
+                if (!pack.complete) Key(if (p == null) s.fetch else s.fetching((p * 100).toInt()), null, m, Kind.STRONG, 8) { fetchVoice() }
+            }
         },
         across = true, bar = { Bar() })
 }

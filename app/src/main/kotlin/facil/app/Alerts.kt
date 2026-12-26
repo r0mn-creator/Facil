@@ -44,7 +44,7 @@ object Alerts {
             if (quiet) setSound(null, null)
         })
         val go = PendingIntent.getActivity(c, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(c, channel).setSmallIcon(R.drawable.icon_home).setContentTitle(title)
+        val n = Notification.Builder(c, channel).setSmallIcon(R.drawable.icon_alert).setContentTitle(title)
             .setContentIntent(go).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PUBLIC)
         if (id == CALL) n.setCategory(Notification.CATEGORY_CALL).setOngoing(true) else n.setCategory(Notification.CATEGORY_REMINDER)
         if (wake) n.setFullScreenIntent(go, true)

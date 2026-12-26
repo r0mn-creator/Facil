@@ -4,7 +4,7 @@ import facil.voice.Lang
 
 /** Everything written on the screens or said by them, in both languages. */
 class Strings(val lang: Lang) {
-    fun pick(es: String, en: String) = if (lang == Lang.EN) en else es
+    fun <T> pick(es: T, en: T) = if (lang == Lang.EN) en else es
 
     val call get() = pick("Llamar", "Call")
     val msgs get() = pick("Mensajes", "Messages")
@@ -79,6 +79,13 @@ class Strings(val lang: Lang) {
     val others get() = pick("Otras frases", "More phrases")
     val go get() = pick("Listo", "OK")
     val setup get() = pick("Que Fácil sea su…", "Let Fácil be your…")
+    val locked get() = pick("Falta un paso", "One more step")
+    val unlock get() = pick(
+        listOf("Android cuida más las apps que no vienen de su tienda.", "1. Toque Abrir ajustes.", "2. Arriba a la derecha, toque ⋮", "3. Toque “Permitir configuración restringida” (o “ajustes restringidos”).", "4. Regrese y toque Ya lo hice."),
+        listOf("Android is stricter with apps from outside its store.", "1. Touch Open settings.", "2. At the top right, touch ⋮", "3. Touch “Allow restricted settings”.", "4. Come back and touch I did it."))
+    val openSettings get() = pick("Abrir ajustes", "Open settings")
+    val didIt get() = pick("Ya lo hice", "I did it")
+    val finish get() = pick("Terminar de instalar", "Finish setting up")
     val s1 get() = pick("Inicio", "Home")
     val s2 get() = pick("Teléfono", "Phone")
     val s3 get() = pick("Mensajes", "Messages")

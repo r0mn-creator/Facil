@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/store/icon.png" width="112" alt=""></p>
+
 # Fácil
 
 **Un teléfono que se maneja hablando.** Letras enormes, pocos botones y voz en español,
@@ -6,8 +8,12 @@ para personas que ya no ven bien.
 **A phone you run by talking to it.** Huge words, few buttons and a Spanish-first voice
 assistant, for people who are losing their sight.
 
-> 🚧 Early work. The app runs on phones and can be built from here, but there is no release yet
-> and it has not been tried by enough people to be relied on.
+**[⬇ Descargar / Download](https://github.com/r0mn-creator/Facil/releases/latest)** ·
+[Cómo instalarlo](#instalar) · [How to install](#install)
+
+> 🚧 Versión de prueba. Todavía la ha usado poca gente: tenga siempre otra manera de pedir ayuda.
+>
+> 🚧 Test version. Few people have used it yet, so always keep another way to get help.
 
 <p align="center"><img src="docs/demo/es-demo.gif" width="760" alt="Fácil: «¿Qué necesita?» «Llama a María» «Llamando a María»"></p>
 
@@ -17,6 +23,50 @@ making a call, answering one, and reading and answering a text without touching 
 <p align="center"><img src="docs/demo/en-strip.png" width="760" alt="Four screens in English: home, María is calling, a message from Ana, and Fácil asking whether to send the answer"></p>
 
 <sub>Recorded from the real app. The people's names and voices are made up.</sub>
+
+## Instalar
+
+Para teléfonos y tabletas con Android 9 o más nuevo. Conéctese a Wi-Fi: las voces pesan unos 250 MB, y hasta
+490 MB más en teléfonos con 8 GB de memoria.
+
+1. En el teléfono, abra la [última versión](https://github.com/r0mn-creator/Facil/releases/latest) y toque el archivo `Facil-….apk`.
+2. Ábralo al terminar la descarga. Si Android dice que no puede instalar apps de ese lugar, toque **Configuración**,
+   permítalo y regrese. Si Play Protect avisa que no conoce la app, usted decide si la instala.
+3. Elija **Español** o **English**, y deje que Fácil sea su Inicio, Teléfono, Mensajes y, si quiere, Teclado.
+4. En Android 15 o más nuevo, el teléfono primero dirá que no. Fácil le muestra qué hacer: **Abrir ajustes**, **⋮** arriba
+   a la derecha, **Permitir configuración restringida**, y regresar.
+5. Toque **Empezar** y acepte los permisos. Podrá hablarle cuando termine «Preparando la voz».
+
+Si no hizo algún paso, está en Apps → Ajustes → **Terminar de instalar**. Para que **Ayuda** sepa a quién llamar, abra a esa
+persona en Llamar, toque Cambiar y marque **Es mi familia**.
+
+**Para quitarlo:** Ajustes del teléfono → Aplicaciones → Fácil → Desinstalar. Vuelven el inicio y el teléfono de antes. Los
+contactos y mensajes se quedan.
+
+## Install
+
+For phones and tablets with Android 9 or newer. Use Wi-Fi: the voices are about 250 MB, and up to 490 MB more on
+phones with 8 GB of memory.
+
+1. On the phone, open the [latest release](https://github.com/r0mn-creator/Facil/releases/latest) and touch the `Facil-….apk` file.
+2. Open it once it has downloaded. If Android says it can't install apps from there, touch **Settings**, allow it and go
+   back. If Play Protect says it does not know the app, whether to install it is up to you.
+3. Choose **Español** or **English**, then let Fácil be your Home, Phone, Messages and, if you like, Keyboard.
+4. On Android 15 or newer the phone first says no. Fácil shows what to do: **Open settings**, **⋮** at the top right,
+   **Allow restricted settings**, and come back.
+5. Touch **Start** and accept the permissions. You can talk to it once "Getting the voice ready" is done.
+
+A step you skipped is under Apps → Settings → **Finish setting up**. So that **Help** knows whom to call, open that person
+under Call, touch Change and mark **This is family**.
+
+**To remove it:** phone settings → Apps → Fácil → Uninstall. The old home screen and phone app come back. Contacts and
+messages stay.
+
+## ¿Algo no funciona? / Something wrong?
+
+[Cuéntenos aquí / Tell us here](https://github.com/r0mn-creator/Facil/issues/new): qué teléfono es, qué versión de Android, qué hizo y qué pasó.
+Which phone, which Android version, what you did and what happened. Issues are public, so leave out names, phone numbers
+and messages, also in screenshots.
 
 ## What you can say
 

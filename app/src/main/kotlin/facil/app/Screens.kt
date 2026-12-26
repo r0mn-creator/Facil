@@ -137,7 +137,7 @@ private fun Brain.LangScreen() = Screen(setOf(0),
 
 @Composable
 private fun Brain.SetupScreen() {
-    val names = listOf(s.s1 to Icons.home, s.s2 to Icons.phone, s.s3 to Icons.message)
+    val names = listOf(s.s1 to Icons.home, s.s2 to Icons.phone, s.s3 to Icons.message, s.s4 to Icons.keyboard)
     Screen(setOf(0), { Title(s.setup) },
         *names.mapIndexed<Pair<String, Icon>, Piece> { i, (n, icon) ->
             { Key(n, if (roles[i]) Icons.tick else icon, Modifier.weight(1f), if (roles[i]) Kind.GO else Kind.LINE, 13) { role(i) } }
@@ -672,6 +672,7 @@ private fun Brain.SettingsScreen() {
         { group(s.style, Modifier.weight(1f), listOf(s.L to HomeStyle.LIST, s.Q to HomeStyle.SQUARES, s.F to HomeStyle.FAMILY).map { (n, v) -> Triple(n, style == v) { pickStyle(v) } }) },
         { group(s.colour, Modifier.weight(1f), listOf("A" to Look.YELLOW, "B" to Look.WHITE, "C" to Look.CREAM).map { (n, v) -> Triple(n, look == v) { pickLook(v) } }) },
         { group(s.voice, Modifier.weight(1f), listOf(s.slow to .7f, s.norm to .85f, s.fast to 1.05f).map { (n, v) -> Triple(n, rate == v) { pickRate(v) } }) },
+        { group(s.echo, Modifier.weight(1f), listOf(s.yes to true, s.off to false).map { (n, v) -> Triple(n, echo == v) { pickEcho(v) } }) },
         {
             val p = loading
             if (!pack.complete) Key(if (p == null) s.fetch else s.fetching((p * 100).toInt()), null, if (split == Split.DESK) Modifier.weight(1f) else Modifier.height(25.u), Kind.STRONG, 9) { fetchVoice() }

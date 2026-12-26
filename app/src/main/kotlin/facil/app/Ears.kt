@@ -26,7 +26,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -49,6 +51,8 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
     private var job: Job? = null
     private var system: SpeechRecognizer? = null
     private val loading = Mutex()
+    /** Set while a finger is on the keyboard's microphone. */
+    @Volatile private var pressed = false
     private var models: List<OfflineRecognizer> = emptyList()
 
     val listening = MutableStateFlow(false)
@@ -56,6 +60,9 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
     val level = MutableStateFlow(0f)
 
     private val own get() = pack.has(Pack.Part.HEAR_ES) && pack.has(Pack.Part.HEAR_BOTH)
+    /** The keyboard is listening, wherever she is typing. */
+    var held = false
+        private set
     val can get() = context.may(RECORD_AUDIO) && (own || SpeechRecognizer.isRecognitionAvailable(context))
 
     suspend fun load() = loading.withLock {
@@ -79,7 +86,39 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
             if (!isActive) return@launch
             listening.value = false
             heard(said)
-        } else bySystem(lang, heard)
+        } else bySystem(lang, heard = heard)
+    }
+
+    /**
+     * Listens for as long as she holds the button, however long she stops to think, until [release].
+     * [soFar] gets the words as they come, and [heard] what it all was.
+     */
+    fun hold(lang: Lang, soFar: (String) -> Unit, heard: (List<String>) -> Unit) {
+        stop()
+        if (!can) return heard(emptyList())
+        listening.value = true
+        held = true
+        pressed = true
+        if (!own) return bySystem(lang, soFar) { held = false; heard(it) }
+        job = scope.launch {
+            val said = runCatching {
+                val sound = Sound()
+                val words = launch { load(); follow(sound, lang, soFar) }
+                recordHeld(sound)
+                listening.value = false
+                words.cancelAndJoin()
+                sound.all().takeIf(::spoken)?.let { load(); guess(it) } ?: emptyList()
+            }.getOrDefault(emptyList())
+            if (!isActive) return@launch
+            held = false
+            listening.value = false
+            heard(said)
+        }
+    }
+
+    fun release() {
+        pressed = false
+        system?.stopListening()
     }
 
     fun stop() {
@@ -87,6 +126,8 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
         job = null
         system?.destroy()
         system = null
+        held = false
+        pressed = false
         listening.value = false
         level.value = 0f
     }
@@ -99,26 +140,102 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
             val late = FloatArray(RATE / 4) + audio
             val (spanish, both) = models
             listOf(spanish to audio, both to late, spanish to late, both to audio).map { (m, sound) ->
-                async(Dispatchers.Default) {
-                    val s = m.createStream()
-                    s.acceptWaveform(sound, RATE)
-                    m.decode(s)
-                    m.getResult(s).text.trim().also { s.release() }
-                }
+                async(Dispatchers.Default) { hear(m, sound) }
             }.awaitAll()
         }.filter { it.isNotEmpty() }.distinct().also {
             if (BuildConfig.DEBUG) Log.d("Facil", "%.1f s of speech in %d ms: %s".format(audio.size / RATE.toFloat(), (System.nanoTime() - began) / 1_000_000, it))
         }
     }
 
+    /** Sound that is still coming in. */
+    private class Sound {
+        private var a = FloatArray(RATE * 10)
+        var size = 0
+            private set
+
+        @Synchronized fun add(f: FloatArray) {
+            if (size + f.size > a.size) a = a.copyOf(a.size * 2)
+            f.copyInto(a, size)
+            size += f.size
+        }
+        @Synchronized fun all() = a.copyOf(size)
+    }
+
+    /** Writes along while she talks. One ear is enough for that: it is all heard again at the end. */
+    private suspend fun follow(sound: Sound, lang: Lang, soFar: (String) -> Unit) {
+        var done = 0
+        while (true) {
+            delay(400)
+            if (sound.size - done < RATE / 2) continue
+            val audio = sound.all()
+            done = audio.size
+            val text = loading.withLock { withContext(Dispatchers.Default) { models.getOrNull(if (lang == Lang.ES) 0 else 1)?.let { hear(it, audio) } } }
+            if (!text.isNullOrEmpty()) soFar(text)
+        }
+    }
+
+    /** Until the button is let go and a moment more, since the finger is often faster than the last word. */
+    @SuppressLint("MissingPermission")
+    private suspend fun recordHeld(sound: Sound) = withContext(Dispatchers.IO) {
+        val fake = recorded()
+        val mic = if (fake == null) microphone() else null
+        try {
+            mic?.startRecording()
+            val chunk = ShortArray(WINDOW)
+            var left = (TAIL * RATE).toInt()
+            while (isActive && left > 0 && sound.size < HELD * RATE) {
+                val f = if (mic != null) {
+                    val got = mic.read(chunk, 0, WINDOW)
+                    if (got <= 0) break
+                    FloatArray(got) { chunk[it] / 32768f }
+                } else {
+                    delay(WINDOW * 1000L / RATE)
+                    FloatArray(WINDOW) { fake!!.getOrElse(sound.size + it) { 0f } }
+                }
+                sound.add(f)
+                level.value = loud(f)
+                if (!pressed) left -= f.size
+            }
+        } finally {
+            level.value = 0f
+            mic?.let { runCatching { it.stop() }; it.release() }
+        }
+    }
+
+    /** Whether anybody spoke at all: given only noise, the ears make up words. */
+    private fun spoken(audio: FloatArray): Boolean {
+        val vad = voices()
+        try {
+            for (i in 0..audio.size - WINDOW step WINDOW) {
+                vad.acceptWaveform(audio.copyOfRange(i, i + WINDOW))
+                if (vad.isSpeechDetected() || !vad.empty()) return true
+            }
+            return false
+        } finally { vad.release() }
+    }
+
+    private fun voices() = Vad(context.assets, VadModelConfig(SileroVadModelConfig("silero_vad.onnx", threshold = .45f,
+        minSilenceDuration = PAUSE, minSpeechDuration = .15f, windowSize = WINDOW, maxSpeechDuration = LONGEST), sampleRate = RATE, numThreads = 1))
+
+    @SuppressLint("MissingPermission")
+    private fun microphone() = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+        maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), RATE))
+
+    private fun loud(f: FloatArray) = (sqrt(f.sumOf { (it * it).toDouble() } / f.size).toFloat() * 8).coerceAtMost(1f)
+
+    private fun hear(m: OfflineRecognizer, sound: FloatArray): String {
+        val s = m.createStream()
+        s.acceptWaveform(sound, RATE)
+        m.decode(s)
+        return m.getResult(s).text.trim().also { s.release() }
+    }
+
     /** The sentence, or null if nobody spoke. */
     @SuppressLint("MissingPermission")
     private suspend fun record(): FloatArray? = withContext(Dispatchers.IO) {
         recorded()?.let { return@withContext it }
-        val vad = Vad(context.assets, VadModelConfig(SileroVadModelConfig("silero_vad.onnx", threshold = .45f,
-            minSilenceDuration = PAUSE, minSpeechDuration = .15f, windowSize = WINDOW, maxSpeechDuration = LONGEST), sampleRate = RATE, numThreads = 1))
-        val size = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), RATE)
-        val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
+        val vad = voices()
+        val mic = microphone()
         try {
             mic.startRecording()
             var all = FloatArray(RATE * 10)
@@ -132,7 +249,7 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
                 val f = FloatArray(got) { chunk[it] / 32768f }
                 f.copyInto(all, n)
                 n += got
-                level.value = (sqrt(f.sumOf { (it * it).toDouble() } / got).toFloat() * 8).coerceAtMost(1f)
+                level.value = loud(f)
                 vad.acceptWaveform(f)
                 if (start < 0 && vad.isSpeechDetected()) start = maxOf(0, n - RATE / 2)
                 val over = !vad.empty() || (start >= 0 && n - start > LONGEST * RATE)
@@ -164,7 +281,7 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
         ),
     ))
 
-    private fun bySystem(lang: Lang, heard: (List<String>) -> Unit) {
+    private fun bySystem(lang: Lang, soFar: (String) -> Unit = {}, heard: (List<String>) -> Unit) {
         fun end(said: List<String>) { listening.value = false; level.value = 0f; heard(said) }
         system = SpeechRecognizer.createSpeechRecognizer(context).apply {
             setRecognitionListener(object : RecognitionListener {
@@ -175,12 +292,13 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
                 override fun onBeginningOfSpeech() = Unit
                 override fun onBufferReceived(b: ByteArray?) = Unit
                 override fun onEndOfSpeech() = Unit
-                override fun onPartialResults(b: Bundle?) = Unit
+                override fun onPartialResults(b: Bundle?) { b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotEmpty() }?.let(soFar) }
                 override fun onEvent(t: Int, b: Bundle?) = Unit
             })
             startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (lang == Lang.ES) "es-MX" else "en-US")
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5))
         }
     }
@@ -192,5 +310,8 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
         const val PAUSE = 1.1f
         const val PATIENCE = 8
         const val LONGEST = 25f
+        /** The most that is heard with the button held, and how long it goes on after it is let go. */
+        const val HELD = 60
+        const val TAIL = .35f
     }
 }

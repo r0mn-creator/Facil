@@ -6,11 +6,11 @@ package facil.voice
  * sentences that were not understood but still deserve an answer in the right language.
  */
 object Tongue {
-    private val spanish = ("el la los las un una unos unas de del al que y o en con por para pero como cuando donde quien cual si " +
+    internal val spanish = ("el la los las un una unos unas de del al que y o en con por para pero como cuando donde quien cual si " +
         "ya muy mas mi mis tu tus su sus se le les lo te nos yo es esta este esto estoy estas son soy era fue hay ha he voy va " +
         "vas van tengo tiene quiero quiere puede puedo hoy manana ayer aqui ahi alla bien bueno gracias hola todo nada algo " +
         "mucho poco porque tambien siempre luego ahorita hijo hija mama papa abuela casa dia noche").split(' ').toSet()
-    private val english = ("the an of to and or in on at with for but how when where who which what if is are was were am be been " +
+    internal val english = ("the an of to and or in on at with for but how when where who which what if is are was were am be been " +
         "it its i im you your he she his her they them we us our this that these those there here have has had do does did " +
         "will would can could should want need go going get got not dont very more my yes thanks thank hello today tomorrow " +
         "yesterday good all some about because always later son daughter mom dad home day night please").split(' ').toSet()

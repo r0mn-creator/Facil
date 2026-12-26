@@ -90,6 +90,18 @@
             </intent-filter>
         </service>
 
+        <!-- The same voice in every app. -->
+        <service
+            android:name=".Keyboard"
+            android:exported="true"
+            android:label="@string/app"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <meta-data android:name="android.view.im" android:resource="@xml/keyboard" />
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".TextReceiver"
             android:exported="true"

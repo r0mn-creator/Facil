@@ -45,6 +45,13 @@ object Icons {
     val back = icon(
         Shape("M20 12H5M11 5l-7 7 7 7", 3.6f),
     )
+    val shift = icon(
+        Shape("M12 3l9 9h-5v8H8v-8H3z", 2.6f),
+    )
+    val keyboard = icon(
+        Shape("M2 5h20v14H2z", 2.4f),
+        Shape("M6.5 9.5h.1M10.2 9.5h.1M13.8 9.5h.1M17.5 9.5h.1M7.5 14.5h9", 2.4f),
+    )
     val prev = icon(
         Shape("M16 4l-8 8 8 8", 4f),
     )

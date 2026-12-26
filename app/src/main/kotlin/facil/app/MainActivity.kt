@@ -94,6 +94,9 @@ class MainActivity : ComponentActivity(), Hands {
         if (brain.store.ready) brain.warm()
     }
 
+    /** The list of keyboards opens over this screen without leaving it. */
+    override fun onWindowFocusChanged(focused: Boolean) { super.onWindowFocusChanged(focused); if (focused) brain.checkRoles() }
+
     override fun onPause() { brain.resumed = false; super.onPause() }
     override fun onStart() { super.onStart(); Alerts.onScreen = true }
     override fun onStop() { Alerts.onScreen = false; if (!isChangingConfigurations) brain.quiet(); super.onStop() }

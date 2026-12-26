@@ -54,9 +54,10 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
     private val book = Book(app, store)
     private val sms = Texts(app, store)
     private val world = World(app)
-    val pack = Pack(app, viewModelScope)
-    val ears = Ears(app, pack, viewModelScope)
-    private val mouth = Mouth(app, pack, viewModelScope)
+    private val speech = Speech.of(app)
+    val pack = speech.pack
+    val ears = speech.ears
+    private val mouth = speech.mouth
     var hands: Hands? = null
     var resumed = false
 
@@ -67,6 +68,8 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
     var style by mutableStateOf(store.style)
         private set
     var rate by mutableStateOf(store.rate)
+        private set
+    var echo by mutableStateOf(store.echo)
         private set
 
     var at by mutableStateOf(if (store.ready) At.HOME else At.LANG)
@@ -108,7 +111,7 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
     var sure by mutableStateOf(false)
         private set
     /** Pieces of the setup already done: home, phone, messages. */
-    var roles by mutableStateOf(listOf(false, false, false))
+    var roles by mutableStateOf(listOf(false, false, false, false))
         private set
 
     var heard by mutableStateOf("")
@@ -279,13 +282,14 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
 
     fun checkRoles() {
         val home = app.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
-        roles = listOf(home == app.packageName, Calls.isPhoneApp(app), app.may(READ_SMS, SEND_SMS, RECEIVE_SMS))
+        roles = listOf(home == app.packageName, Calls.isPhoneApp(app), app.may(READ_SMS, SEND_SMS, RECEIVE_SMS), Keyboard.chosen(app))
     }
 
     fun role(n: Int) {
         when (n) {
             0 -> hands?.ask("android.app.role.HOME")
             1 -> hands?.ask("android.app.role.DIALER")
+            3 -> if (Keyboard.choose(app)) say(s.chooseKeyboard)
             else -> hands?.ask(listOf(READ_SMS, SEND_SMS, RECEIVE_SMS)) { checkRoles(); refresh() }
         }
     }
@@ -314,15 +318,16 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun rest() = ears.unload()
+    fun rest() { if (!Keyboard.open) ears.unload() }
 
     /** Off the screen it neither listens nor talks, except to finish what it was saying as it opened an app. */
-    fun quiet() { if (at !in setOf(At.INCOMING, At.CALLING, At.HELP)) { ears.stop(); if (at != At.HOME) mouth.hush() } }
+    fun quiet() { if (at !in setOf(At.INCOMING, At.CALLING, At.HELP)) { if (!ears.held) ears.stop(); if (at != At.HOME) mouth.hush() } }
 
     fun settings() = go(At.SETTINGS)
     fun pickLang(l: Lang) { speak(l); warm(); say(s.need) }
     fun pickStyle(v: HomeStyle) { style = v; store.style = v }
     fun pickLook(v: Look) { look = v; store.look = v }
+    fun pickEcho(v: Boolean) { echo = v; store.echo = v }
     fun pickRate(v: Float) { rate = v; store.rate = v; say(s.need) }
 
     /* ---- Phone book ---- */
@@ -781,6 +786,8 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
             "text" -> viewModelScope.launch { loading?.join(); arrive(id) }
             "med" -> id.toIntOrNull()?.let(::ringMed)
             "call" -> Unit
+            // The keyboard cannot ask for it itself.
+            "mic" -> hands?.ask(listOf(RECORD_AUDIO)) { if (!app.may(RECORD_AUDIO)) tell(s.allowMic) }
             Intent.ACTION_DIAL -> dial(i.data)
             Intent.ACTION_VOICE_COMMAND -> talk()
             Intent.ACTION_MAIN -> if (i.hasCategory(Intent.CATEGORY_HOME) && Calls.now.value == null && at !in setOf(At.LANG, At.SETUP, At.HELP)) home()
@@ -789,7 +796,7 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         app.contentResolver.unregisterContentObserver(changes)
-        ears.stop()
+        if (!ears.held) ears.stop()
         mouth.hush()
     }
 }

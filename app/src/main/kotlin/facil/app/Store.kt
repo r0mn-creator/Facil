@@ -31,6 +31,8 @@ class Store(context: Context) {
         get() = p.getString("lang", null)?.let(Lang::valueOf)
         set(v) = p.edit().putString("lang", v?.name).apply()
     var ready by Flag("ready", false)
+    /** The keyboard says each word once it is typed. */
+    var echo by Flag("echo", true)
     var look: Look
         get() = Look.valueOf(p.getString("look", "YELLOW")!!)
         set(v) = p.edit().putString("look", v.name).apply()

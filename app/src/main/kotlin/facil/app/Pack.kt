@@ -1,6 +1,8 @@
 package facil.app
 
+import android.app.ActivityManager
 import android.content.Context
+import android.net.ConnectivityManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,12 +20,14 @@ import java.security.MessageDigest
  * The voices and ears that live on the phone. Fetched once, on the first run; after that nothing
  * she says leaves the phone, and it works without internet.
  */
-class Pack(context: Context, private val scope: CoroutineScope) {
+class Pack(private val context: Context, private val scope: CoroutineScope) {
     enum class Part(val kind: String, val dir: String, val size: Long, val sha: String) {
         SAY_ES("tts-models", "vits-piper-es_MX-claude-high-int8", 21216685, "0f9fc9c07d2e17bdc0f5f33a657addae92085da85704cb86a861e59d32f3bbfa"),
         SAY_EN("tts-models", "vits-piper-en_US-amy-medium-int8", 21028122, "bd23c0aa629eb3719448582f45ede49e8fa6a679061fed5eab16a6a6fd8e7e82"),
         HEAR_ES("asr-models", "sherpa-onnx-nemo-fast-conformer-ctc-es-1424-int8", 103489263, "75053ea480a95eb9df7831cf085e016dbde34fb99d017a85faec964bef395b6f"),
         HEAR_BOTH("asr-models", "sherpa-onnx-nemo-fast-conformer-ctc-en-de-es-fr-14288-int8", 102875642, "ea7434ecff117272a70b8a60b70cfc2f04b9b07553aa0ecb91065b69c7b91ec5"),
+        /** Makes half the mistakes of the others, and is far bigger. Everything works without it. */
+        HEAR_BEST("asr-models", "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8", 488140948, "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d"),
     }
 
     private val root = File(context.filesDir, "speech")
@@ -34,15 +38,17 @@ class Pack(context: Context, private val scope: CoroutineScope) {
 
     fun dir(p: Part) = File(root, p.dir)
     fun has(p: Part) = dir(p).isDirectory
-    val complete get() = Part.entries.all(::has)
+    private val needed = Part.entries - Part.HEAR_BEST
+    val complete get() = needed.all(::has)
+    val metered get() = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
     /** [ready] is called as each part arrives. Picks up where it left off. */
     fun fetch(ready: (Part) -> Unit) {
         if (complete || job?.isActive == true) return
         job = scope.launch(Dispatchers.IO) {
-            val total = Part.entries.sumOf { it.size }.toFloat()
+            val total = needed.sumOf { it.size }.toFloat()
             var before = 0L
-            for (p in Part.entries) {
+            for (p in needed) {
                 if (!has(p)) {
                     val got = runCatching { fetch(p) { progress.value = (before + it) / total } }
                     if (got.isFailure) { progress.value = null; return@launch }
@@ -51,8 +57,31 @@ class Pack(context: Context, private val scope: CoroutineScope) {
                 before += p.size
             }
             progress.value = null
+            better(ready)
         }
     }
+
+    /** Brings the big ear without a word, once the rest is here, if this phone has the room and is on Wi-Fi. */
+    fun improve(ready: (Part) -> Unit) {
+        if (!complete || job?.isActive == true) return
+        job = scope.launch(Dispatchers.IO) { better(ready) }
+    }
+
+    private fun better(ready: (Part) -> Unit) {
+        val p = Part.HEAR_BEST
+        val bad = File(root, "${p.dir}.bad")
+        val memory = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem
+        if (has(p) || bad.exists() || metered || memory < 7_000_000_000 || context.filesDir.usableSpace < 2_000_000_000) return
+        try {
+            fetch(p) {}
+            ready(p)
+        } catch (_: Damaged) {
+            // Too big to bring over and over.
+            bad.createNewFile()
+        } catch (_: IOException) {}
+    }
+
+    private class Damaged : IOException("damaged")
 
     private fun fetch(p: Part, at: (Long) -> Unit) {
         root.mkdirs()
@@ -80,7 +109,7 @@ class Pack(context: Context, private val scope: CoroutineScope) {
                 }
             }
         }
-        if (sha(file) != p.sha) { file.delete(); throw IOException("damaged") }
+        if (sha(file) != p.sha) { file.delete(); throw Damaged() }
         unpack(file, p)
         file.delete()
     }

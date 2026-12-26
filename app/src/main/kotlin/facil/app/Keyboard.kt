@@ -134,7 +134,7 @@ class Keyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner {
     override fun onFinishInputView(finishing: Boolean) { forget(); super.onFinishInputView(finishing) }
 
     override fun onWindowShown() { super.onWindowShown(); open = true; registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME) }
-    override fun onWindowHidden() { open = false; registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP); super.onWindowHidden() }
+    override fun onWindowHidden() { open = false; if (!Alerts.onScreen) speech.ears.away(); registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP); super.onWindowHidden() }
 
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {

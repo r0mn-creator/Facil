@@ -8,7 +8,6 @@ import android.graphics.Bitmap
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
-import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -304,7 +303,7 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
             refresh()
             home()
             say(s.need)
-            if (!app.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) fetchVoice()
+            if (!pack.metered) fetchVoice()
         }
     }
 
@@ -316,9 +315,12 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
             runCatching { mouth.load(lang) }
             if (app.may(RECORD_AUDIO)) runCatching { ears.load() }
         }
+        pack.improve { warm() }
     }
 
     fun rest() { if (!Keyboard.open) ears.unload() }
+
+    fun away() { if (!Keyboard.open) ears.away() }
 
     /** Off the screen it neither listens nor talks, except to finish what it was saying as it opened an app. */
     fun quiet() { if (at !in setOf(At.INCOMING, At.CALLING, At.HELP)) { if (!ears.held) ears.stop(); if (at != At.HOME) mouth.hush() } }

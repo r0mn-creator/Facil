@@ -2,6 +2,7 @@ package facil.app
 
 import android.Manifest.permission.RECORD_AUDIO
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioFormat
@@ -17,6 +18,7 @@ import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineNemoEncDecCtcModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
@@ -46,6 +48,7 @@ import kotlin.math.sqrt
  *
  * Two of them listen at once, one that knows only Spanish and one that knows English too. The
  * first hears "Sí" and "Mari" far better, and [facil.voice.Dialog] picks whichever makes sense.
+ * Phones with the room for it have a third, better than both at whole sentences.
  */
 class Ears(private val context: Context, private val pack: Pack, private val scope: CoroutineScope) {
     private var job: Job? = null
@@ -54,6 +57,9 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
     /** Set while a finger is on the keyboard's microphone. */
     @Volatile private var pressed = false
     private var models: List<OfflineRecognizer> = emptyList()
+    private var best: OfflineRecognizer? = null
+    private var growing: Job? = null
+    private var leaving: Job? = null
 
     val listening = MutableStateFlow(false)
     /** How loud it is, from 0 to 1, so she can see that she is heard. */
@@ -65,16 +71,39 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
         private set
     val can get() = context.may(RECORD_AUDIO) && (own || SpeechRecognizer.isRecognitionAvailable(context))
 
-    suspend fun load() = loading.withLock {
-        if (own && models.isEmpty()) withContext(Dispatchers.IO) {
-            models = listOf(Pack.Part.HEAR_ES, Pack.Part.HEAR_BOTH).map { recogniser(pack.dir(it)) }
+    suspend fun load() {
+        leaving?.cancel()
+        loading.withLock {
+            if (own && models.isEmpty()) withContext(Dispatchers.IO) {
+                models = listOf(Pack.Part.HEAR_ES, Pack.Part.HEAR_BOTH).map { recogniser(pack.dir(it)) }
+            }
+        }
+        if (best == null && growing?.isActive != true && pack.has(Pack.Part.HEAR_BEST) && roomy()) growing = scope.launch { grow() }
+    }
+
+    /** The big ear takes seconds to load, so it joins in when it is ready and nobody waits for it. */
+    private suspend fun grow() {
+        val m = withContext(Dispatchers.IO) { runCatching { bigRecogniser(pack.dir(Pack.Part.HEAR_BEST)) }.getOrNull() } ?: return
+        // The others may have been put away meanwhile.
+        loading.withLock { if (models.isEmpty()) m.release() else best = m }
+    }
+
+    /** It needs over 1 GB. Without that to spare, Android would close other things, or this. */
+    private fun roomy() = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.availMem > 2_000_000_000
+
+    /** She went somewhere else. Android never tells the home screen to give memory back, so the big ear goes by itself. */
+    fun away() {
+        leaving?.cancel()
+        leaving = scope.launch {
+            delay(60_000)
+            if (!listening.value) loading.withLock { best?.release(); best = null }
         }
     }
 
     /** Gives the memory back while something else is in use. */
     fun unload() {
         if (listening.value) return
-        scope.launch { loading.withLock { models.forEach { it.release() }; models = emptyList() } }
+        scope.launch { loading.withLock { (models + listOfNotNull(best)).forEach { it.release() }; models = emptyList(); best = null } }
     }
 
     fun listen(lang: Lang, heard: (List<String>) -> Unit) {
@@ -139,7 +168,7 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
             // different, and what one hearing loses the other often gets.
             val late = FloatArray(RATE / 4) + audio
             val (spanish, both) = models
-            listOf(spanish to audio, both to late, spanish to late, both to audio).map { (m, sound) ->
+            (listOfNotNull(best?.let { it to audio }) + listOf(spanish to audio, both to late, spanish to late, both to audio)).map { (m, sound) ->
                 async(Dispatchers.Default) { hear(m, sound) }
             }.awaitAll()
         }.filter { it.isNotEmpty() }.distinct().also {
@@ -278,6 +307,16 @@ class Ears(private val context: Context, private val pack: Pack, private val sco
             nemo = OfflineNemoEncDecCtcModelConfig(model = File(dir, "model.int8.onnx").path),
             tokens = File(dir, "tokens.txt").path,
             numThreads = 2,
+        ),
+    ))
+
+    private fun bigRecogniser(dir: File) = OfflineRecognizer(null, OfflineRecognizerConfig(
+        featConfig = FeatureConfig(sampleRate = RATE, featureDim = 80),
+        modelConfig = OfflineModelConfig(
+            transducer = OfflineTransducerModelConfig(File(dir, "encoder.int8.onnx").path, File(dir, "decoder.int8.onnx").path, File(dir, "joiner.int8.onnx").path),
+            tokens = File(dir, "tokens.txt").path,
+            modelType = "nemo_transducer",
+            numThreads = 4,
         ),
     ))
 

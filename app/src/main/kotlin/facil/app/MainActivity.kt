@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity(), Hands {
 
     override fun onPause() { brain.resumed = false; super.onPause() }
     override fun onStart() { super.onStart(); Alerts.onScreen = true }
-    override fun onStop() { Alerts.onScreen = false; if (!isChangingConfigurations) brain.quiet(); super.onStop() }
+    override fun onStop() { Alerts.onScreen = false; if (!isChangingConfigurations) { brain.quiet(); brain.away() }; super.onStop() }
 
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) brain.rest() }

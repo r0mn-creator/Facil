@@ -67,7 +67,9 @@ off in the phone's notification settings.
 ## What leaves the phone
 
 Speech is recognised and spoken on the phone itself, once the voices have been downloaded
-(about 325 MB). There is no account and nothing is collected. The internet is used only for:
+(about 250 MB). Phones with 8 GB of memory or more also bring a larger speech model by themselves, over
+Wi-Fi only (another 490 MB), and hear whole sentences better with it. There is no account and nothing
+is collected. The internet is used only for:
 
 - the weather: an approximate location goes to [Open-Meteo](https://open-meteo.com)
 - "who was" and "what is": the topic goes to Wikipedia
@@ -94,5 +96,6 @@ The source is Apache 2.0. See [LICENSE](LICENSE).
 
 Speech uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0), whose library contains
 [espeak-ng](https://github.com/espeak-ng/espeak-ng) (GPL 3.0), so a built APK has to be passed on under the
-GPL's terms. The downloaded voices have licences of their own. The typeface is
+GPL's terms. The downloaded voices have licences of their own. The large
+speech model is [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA (CC BY 4.0). The typeface is
 [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/).

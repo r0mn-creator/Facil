@@ -5,6 +5,7 @@ import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.telecom.TelecomManager
 import android.view.WindowManager
@@ -33,6 +34,8 @@ class MainActivity : ComponentActivity(), Hands {
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { then?.invoke(); then = null }
     private val role = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { then?.invoke(); then = null }
     private val photo = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(brain::photo) }
+
+    private val someone = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { it.data?.data?.let(brain::picked) }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -95,7 +98,7 @@ class MainActivity : ComponentActivity(), Hands {
     }
 
     /** The list of keyboards opens over this screen without leaving it. */
-    override fun onWindowFocusChanged(focused: Boolean) { super.onWindowFocusChanged(focused); if (focused) brain.checkRoles() }
+    override fun onWindowFocusChanged(focused: Boolean) { super.onWindowFocusChanged(focused); brain.focused = focused; if (focused) brain.checkRoles() }
 
     override fun onPause() { brain.resumed = false; super.onPause() }
     override fun onStart() { super.onStart(); Alerts.onScreen = true }
@@ -125,6 +128,10 @@ class MainActivity : ComponentActivity(), Hands {
     }
 
     override fun appInfo() { runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) } }
+
+    override fun settings(page: String) { runCatching { startActivity(Intent(page)) }.onFailure { appInfo() } }
+
+    override fun pickContact() { runCatching { someone.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) } }
 
     override fun pickPhoto() = photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
 }

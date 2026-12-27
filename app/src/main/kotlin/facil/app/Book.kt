@@ -1,6 +1,6 @@
 package facil.app
 
-import android.app.AppOpsManager
+import android.Manifest
 import android.content.ContentProviderOperation
 import android.content.ContentUris
 import android.content.ContentValues
@@ -11,7 +11,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
-import android.os.Process
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
@@ -37,13 +36,12 @@ data class Video(val data: Uri, val type: String, val app: String)
 
 /**
  * Since Android 15 an app that was installed from a file is refused the phone and the messages, the latter without
- * a word, until "Allow restricted settings" is chosen in its settings.
+ * a word, until "Allow restricted settings" is chosen in its settings. Apps cannot ask whether that was done, only
+ * see that one of the two was granted.
  */
 val Context.locked: Boolean get() = Build.VERSION.SDK_INT >= 35 && runCatching {
     packageManager.getInstallSourceInfo(packageName).packageSource in setOf(PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE, PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
-}.getOrDefault(false) && runCatching {
-    getSystemService(AppOpsManager::class.java).unsafeCheckOpNoThrow("android:access_restricted_settings", Process.myUid(), packageName) != AppOpsManager.MODE_ALLOWED
-}.getOrDefault(true)
+}.getOrDefault(false) && !Calls.isPhoneApp(this) && !may(Manifest.permission.READ_SMS)
 
 fun Context.may(vararg permission: String) = permission.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
@@ -72,6 +70,9 @@ class Book(private val context: Context, private val store: Store) {
         }
         return found.values.toList()
     }
+
+    /** The contact behind what was picked from the phone's own list. */
+    fun picked(uri: Uri) = cr.query(uri, arrayOf(Phone.CONTACT_ID), null, null, null)?.use { if (it.moveToFirst()) it.getLong(0).toString() else null }
 
     /** Apps such as WhatsApp add their own "video call" line to each contact. */
     private fun videos(): Map<String, Video> {

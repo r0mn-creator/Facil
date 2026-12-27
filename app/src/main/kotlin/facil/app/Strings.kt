@@ -78,17 +78,70 @@ class Strings(val lang: Lang) {
     val type get() = pick("Escriba, o use el micrófono del teclado", "Type, or use the keyboard’s microphone")
     val others get() = pick("Otras frases", "More phrases")
     val go get() = pick("Listo", "OK")
-    val setup get() = pick("Que Fácil sea su…", "Let Fácil be your…")
+    /** One step of the setup: what it is, what it is for, and what will be missing without it. */
+    class Said(val title: String, val why: String, val lost: String = "")
+    fun step(t: Stage) = when (t) {
+        Stage.VOICE -> pick(
+            Said("Conecte el Wi-Fi", "Fácil necesita traer sus voces, unos 250 MB. Es una sola vez."),
+            Said("Connect to Wi-Fi", "Fácil needs to bring its voices, about 250 MB. Only this once."))
+        Stage.PHONE -> pick(
+            Said("Llamadas", "Para llamar y contestar con botones grandes. Elija Fácil en la ventana que sale.", "Sin esto, las llamadas llegan a la app de antes, con botones pequeños."),
+            Said("Phone calls", "To call and answer with big buttons. Choose Fácil in the window that opens.", "Without this, calls arrive in the old app, with small buttons."))
+        Stage.MESSAGES -> pick(
+            Said("Mensajes", "Para leerle los mensajes y mandar los suyos. Toque Permitir.", "Sin esto, Fácil no puede leer ni mandar mensajes, y Ayuda no puede avisar dónde está."),
+            Said("Messages", "To read messages aloud and send yours. Touch Allow.", "Without this, Fácil can’t read or send messages, and Help can’t say where you are."))
+        Stage.CALLS -> pick(
+            Said("Hacer llamadas", "Para marcar con solo decir un nombre y decirle quién llamó. Toque Permitir.", "Sin esto, Fácil no puede llamar a nadie, tampoco en Ayuda."),
+            Said("Making calls", "To dial when you say a name, and to tell you who called. Touch Allow.", "Without this, Fácil can’t call anyone, not even for Help."))
+        Stage.MIC -> pick(
+            Said("Micrófono", "Para escucharle. Lo que diga se queda en este teléfono. Toque Permitir.", "Sin esto, no se puede hablar con Fácil. Solo tocar los botones."),
+            Said("Microphone", "To hear you. What you say stays on this phone. Touch Allow.", "Without this you can’t talk to Fácil, only touch the buttons."))
+        Stage.CONTACTS -> pick(
+            Said("Contactos", "Para llamar a su gente por su nombre. Toque Permitir.", "Sin esto, Fácil no conoce a nadie, y Ayuda no tiene a quién llamar."),
+            Said("Contacts", "To call your people by name. Touch Allow.", "Without this Fácil knows nobody, and Help has no one to call."))
+        Stage.PLACE -> pick(
+            Said("Dónde está", "Para que su familia la encuentre si toca Ayuda, y para el clima. Toque Mientras se usa la app.", "Sin esto, Ayuda llama, pero no puede decir dónde está."),
+            Said("Where you are", "So your family can find you when you touch Help, and for the weather. Touch While using the app.", "Without this Help still calls, but can’t say where you are."))
+        Stage.NOTICES -> pick(
+            Said("Avisos", "Para avisarle de sus medicinas y de los mensajes nuevos. Toque Permitir.", "Sin esto, Fácil no puede recordarle las medicinas."),
+            Said("Reminders", "To remind you of your medicine and tell you about new messages. Touch Allow.", "Without this Fácil can’t remind you of your medicine."))
+        Stage.FAMILY -> pick(
+            Said("¿Quién es su familia?", "Ayuda les llama a ellos. Salen primero, con su foto."),
+            Said("Who is your family?", "Help calls them. They come first, with their photo."))
+        Stage.FIRST -> pick(
+            Said("¿A quién llama Ayuda primero?", "Toque a esa persona."),
+            Said("Who should Help call first?", "Touch that person."))
+        Stage.HOME -> pick(
+            Said("Pantalla de inicio", "Para que Fácil esté siempre al frente. Sus otras apps siguen ahí. Elija Fácil en la ventana que sale.", "Sin esto, hay que buscar Fácil cada vez entre las otras apps."),
+            Said("Home screen", "So that Fácil is always in front. Your other apps stay. Choose Fácil in the window that opens.", "Without this, you have to look for Fácil among the other apps every time."))
+        Stage.KEYBOARD -> pick(
+            Said("Teclado con voz", "Letras grandes, y escribe lo que usted dice. Prenda el botón junto a Fácil, acepte y regrese. Luego elíjalo."),
+            Said("Talking keyboard", "Large letters, and it types what you say. Turn on the switch next to Fácil, accept and come back. Then choose it."))
+        Stage.READY -> pick(
+            Said("Todo listo", "Toque Hablar y diga, por ejemplo: “¿qué hora es?”"),
+            Said("All set", "Touch Talk and say, for example: “what time is it?”"))
+    }
+    val allow get() = pick("Permitir", "Allow")
+    val choose get() = pick("Elegir Fácil", "Choose Fácil")
+    val skip get() = pick("Seguir sin esto", "Go on without it")
+    val goOn get() = pick("Seguir", "Next")
+    val tryAgain get() = pick("Intentar otra vez", "Try again")
+    val openWifi get() = pick("Abrir Wi-Fi", "Open Wi-Fi")
+    val useMobile get() = pick("Usar datos del celular", "Use mobile data")
+    val fromContacts get() = pick("Elegir de mis contactos", "Choose from my contacts")
+    val newPerson get() = pick("Persona nueva", "New person")
+    val voiceWaits get() = pick("La voz espera el Wi-Fi", "The voice is waiting for Wi-Fi")
+    val noRoom get() = pick("No hay espacio para la voz", "No space left for the voice")
+    val notDone get() = pick("Faltó algo. Está en Apps, Ajustes, Terminar de instalar.", "Something is left. It is in Apps, Settings, Finish setting up.")
     val locked get() = pick("Falta un paso", "One more step")
-    val unlock get() = pick(
-        listOf("Android cuida más las apps que no vienen de su tienda.", "1. Toque Abrir ajustes.", "2. Arriba a la derecha, toque ⋮", "3. Toque “Permitir configuración restringida” (o “ajustes restringidos”).", "4. Regrese y toque Ya lo hice."),
-        listOf("Android is stricter with apps from outside its store.", "1. Touch Open settings.", "2. At the top right, touch ⋮", "3. Touch “Allow restricted settings”.", "4. Come back and touch I did it."))
+    fun unlock(entry: String) = pick(
+        listOf("Android protege más a las apps que no vienen de su tienda. Se arregla una sola vez:", "1. Toque Abrir ajustes, y arriba a la derecha los tres puntos.", "2. Toque “$entry”.", "Luego regrese aquí. Fácil sigue solo."),
+        listOf("Android is stricter with apps from outside its store. You fix it only once:", "1. Touch Open settings, then the three dots at the top right.", "2. Touch “$entry”.", "Then come back here. Fácil goes on by itself."))
+    val appInfo get() = pick("Información de la app", "App info")
+    val restricted get() = pick("Permitir configuración restringida", "Allow restricted settings")
     val openSettings get() = pick("Abrir ajustes", "Open settings")
     val didIt get() = pick("Ya lo hice", "I did it")
     val finish get() = pick("Terminar de instalar", "Finish setting up")
-    val s1 get() = pick("Inicio", "Home")
-    val s2 get() = pick("Teléfono", "Phone")
-    val s3 get() = pick("Mensajes", "Messages")
     val s4 get() = pick("Teclado", "Keyboard")
     val start get() = pick("Empezar", "Start")
     val empty get() = pick("No hay mensajes", "No messages")
@@ -152,7 +205,6 @@ class Strings(val lang: Lang) {
     val biggest get() = pick("Esta es la letra más grande.", "This is the biggest text.")
     val tookAll get() = pick("Ya tomó todas por hoy.", "You took them all today.")
     val cancelled get() = pick("Cancelado.", "Cancelled.")
-    val welcome get() = pick("Hola. Le doy la bienvenida.", "Hello. Welcome.")
     val notSent get() = pick("No se pudo enviar el mensaje. Inténtelo otra vez.", "The message was not sent. Please try again.")
     val noWeather get() = pick("Ahora no puedo ver el clima. Revise el internet.", "I can’t get the weather now. Check the internet.")
     val nowhere get() = pick("No pude saber dónde está.", "I could not tell where you are.")

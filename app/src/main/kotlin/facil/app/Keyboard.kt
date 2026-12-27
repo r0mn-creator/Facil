@@ -348,10 +348,12 @@ class Keyboard : InputMethodService(), LifecycleOwner, SavedStateRegistryOwner {
         fun chosen(context: Context) =
             Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty().startsWith(context.packageName + "/")
 
+        fun allowed(context: Context) =
+            context.getSystemService(InputMethodManager::class.java).enabledInputMethodList.any { it.packageName == context.packageName }
+
         /** Android wants it allowed first and chosen after. True when it still has to be allowed. */
         fun choose(context: Context): Boolean {
-            val all = context.getSystemService(InputMethodManager::class.java)
-            if (all.enabledInputMethodList.any { it.packageName == context.packageName }) { all.showInputMethodPicker(); return false }
+            if (allowed(context)) { context.getSystemService(InputMethodManager::class.java).showInputMethodPicker(); return false }
             context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return true
         }

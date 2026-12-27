@@ -138,24 +138,126 @@ private fun Brain.LangScreen() = Screen(setOf(0),
 
 @Composable
 private fun Brain.SetupScreen() {
-    val names = listOf(s.s1 to Icons.home, s.s2 to Icons.phone, s.s3 to Icons.message, s.s4 to Icons.keyboard)
-    Screen(setOf(0), { Title(s.setup) },
-        *names.mapIndexed<Pair<String, Icon>, Piece> { i, (n, icon) ->
-            { Key(n, if (roles[i]) Icons.tick else icon, Modifier.weight(1f), if (roles[i]) Kind.GO else Kind.LINE, 13) { role(i) } }
-        }.toTypedArray(),
-        { Key(s.start, Icons.next, Modifier.weight(1f), if (roles.all { it }) Kind.MAIN else Kind.STRONG, 13) { start() } }, across = true)
+    val loading by pack.progress.collectAsState()
+    val step = s.step(stage)
+    val icon = when (stage) {
+        Stage.VOICE -> Icons.speaker
+        Stage.PHONE, Stage.CALLS -> Icons.phone
+        Stage.MESSAGES -> Icons.message
+        Stage.MIC -> Icons.mic
+        Stage.CONTACTS, Stage.FAMILY -> Icons.people
+        Stage.PLACE -> Icons.map
+        Stage.NOTICES -> Icons.pill
+        Stage.FIRST -> Icons.help
+        Stage.HOME -> Icons.home
+        Stage.KEYBOARD -> Icons.keyboard
+        Stage.READY -> Icons.tick
+    }
+    val way: Piece = {
+        Box(Modifier.fillMaxWidth().height(3.u).clip(RoundedCornerShape(1.5.u)).background(paint.dim)) {
+            Box(Modifier.fillMaxWidth((stage.ordinal + 1f) / Stage.entries.size).fillMaxHeight().background(paint.main))
+        }
+        if (stage != Stage.VOICE) voiceNews(loading)?.let { Words(it, 6.6, Modifier.fillMaxWidth(), lines = 1) }
+    }
+    val people: Piece = { Column(Modifier.weight(1f), Arrangement.spacedBy(2.6.u)) { Faces(paged(family, 4)) { if (stage == Stage.FIRST) first(it) else edit(it) } } }
+    when (stage) {
+        Stage.FAMILY -> Screen(setOf(0, 1, 2), way, { Title(step.title) },
+            { if (family.isEmpty()) Words(step.why, 10, Modifier.weight(1f), lines = 5) else people() },
+            {
+                Line(Modifier.height(34.u)) {
+                    Key(s.fromContacts, Icons.people, Modifier.weight(1f).fillMaxHeight(), Kind.STRONG, 8, 13, true) { pickFamily() }
+                    Key(s.newPerson, Icons.add, Modifier.weight(1f).fillMaxHeight(), Kind.STRONG, 8, 13, true) { edit(null) }
+                }
+            },
+            {
+                Foot {
+                    Small(s.back, Icons.back) { back() }
+                    if (family.size > 4) Small(s.more, Icons.people) { more() }
+                    Small(if (family.isEmpty()) s.later else s.goOn, Icons.next, if (family.isEmpty()) Kind.LINE else Kind.GO) { next() }
+                }
+            })
+        Stage.FIRST -> Screen(setOf(0, 1), way, { Title(step.title) }, people,
+            {
+                Foot {
+                    Small(s.back, Icons.back) { back() }
+                    if (family.size > 4) Small(s.more, Icons.people) { more() }
+                }
+            })
+        else -> {
+            val act = when {
+                stage == Stage.VOICE -> s.openWifi
+                stage == Stage.READY -> s.start
+                barred -> s.openSettings
+                refused -> s.tryAgain
+                stage == Stage.PHONE || stage == Stage.HOME || stage == Stage.KEYBOARD -> s.choose
+                else -> s.allow
+            }
+            val more = if (stage == Stage.READY && missing) s.notDone else null
+            Screen(setOf(0, 1, 2), way,
+                { Column(Modifier.weight(1f), Arrangement.spacedBy(3.u, Alignment.CenterVertically), Alignment.CenterHorizontally) { Draw(icon, 34, paint.main, Modifier.weight(1f, false).heightIn(max = 34.u).aspectRatio(1f)); Title(step.title) } },
+                { Words(if (refused) step.lost else listOfNotNull(step.why, more).joinToString("\n"), 9, Modifier.weight(1.1f).fillMaxWidth(), lines = 7) },
+                { Key(act, if (barred) Icons.gear else if (stage == Stage.READY) Icons.next else Icons.tick, Modifier.weight(.7f), Kind.GO, 14) { allow() } },
+                { if (stage == Stage.VOICE && pack.online) Key(s.useMobile, null, Modifier.weight(.55f), Kind.STRONG, 11) { voiceAnyway() } },
+                {
+                    if (stage != Stage.READY) Line(Modifier.weight(.6f)) {
+                        Small(s.back, Icons.back, weight = .8f) { back() }
+                        Small(if (stage == Stage.VOICE) s.later else s.skip, Icons.next) { next() }
+                    }
+                })
+        }
+    }
+}
+
+/** The words of the phone's own settings, which may be in another language than Fácil's. */
+@Composable
+private fun lockWords(): Pair<String, String> {
+    val context = LocalContext.current
+    return remember {
+        val own = runCatching { context.createPackageContext("com.android.settings", 0).resources }.getOrNull()
+        fun find(name: String) = runCatching { own!!.getString(own.getIdentifier(name, "string", "com.android.settings")) }.getOrNull()
+        val s = Strings(if (Locale.getDefault().language == "es") Lang.ES else Lang.EN)
+        (find("application_info_label") ?: s.appInfo) to (find("app_restricted_settings_lockscreen_title") ?: s.restricted)
+    }
 }
 
 @Composable
-private fun Brain.UnlockScreen() = Screen(setOf(0, 1),
-    { Title(s.locked) },
-    {
-        Column(Modifier.weight(2.4f), Arrangement.SpaceEvenly) {
-            for (step in s.unlock) Words(step, 8.6, Modifier.fillMaxWidth(), align = TextAlign.Start, lines = 3)
-        }
-    },
-    { Key(s.openSettings, Icons.gear, Modifier.weight(.8f), Kind.MAIN, 12) { appInfo() } },
-    { Key(s.didIt, Icons.tick, Modifier.weight(.8f), Kind.GO, 12) { unlocked() } }, across = true)
+private fun Brain.UnlockScreen() {
+    val (page, entry) = lockWords()
+    Screen(setOf(0, 1),
+        { Title(s.locked) },
+        {
+            // A drawing of the page she is sent to, with what to touch on it.
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.u)).background(Color.White).padding(3.u), Arrangement.spacedBy(2.u)) {
+                Line {
+                    Words(page, 7, Modifier.weight(1f), Color.Black, TextAlign.Start, 1, false)
+                    Spot("1") { for (i in 0..2) Box(Modifier.size(1.5.u).background(Color.Black, CircleShape)) }
+                }
+                Row(Modifier.align(Alignment.End).clip(RoundedCornerShape(2.u)).background(Color(0xFFE4E4E4)).padding(2.u), Arrangement.spacedBy(2.u), Alignment.CenterVertically) {
+                    Words(entry, 7, Modifier.weight(1f), Color.Black, TextAlign.End, 2, false)
+                    Spot("2")
+                }
+            }
+        },
+        {
+            Column(Modifier.weight(2.2f), Arrangement.SpaceEvenly) {
+                for (step in s.unlock(entry)) Words(step, 7.6, Modifier.fillMaxWidth(), align = TextAlign.Start, lines = 3)
+            }
+        },
+        { Key(s.openSettings, Icons.gear, Modifier.weight(.8f), Kind.GO, 12) { appInfo() } },
+        {
+            Line(Modifier.weight(.8f)) {
+                Small(s.skip, Icons.next) { leaveLocked() }
+                Small(s.didIt, Icons.tick, Kind.STRONG) { unlocked() }
+            }
+        })
+}
+
+/** A red number at the place to touch, next to what is there. */
+@Composable
+private fun Spot(n: String, there: (@Composable ColumnScope.() -> Unit)? = null) = Row(horizontalArrangement = Arrangement.spacedBy(2.u), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.size(9.u).background(red, CircleShape), Alignment.Center) { Words(n, 6.4, colour = Color.White, lines = 1) }
+    if (there != null) Column(verticalArrangement = Arrangement.spacedBy(1.u), content = there)
+}
 
 /* ---- Home ---- */
 
@@ -163,7 +265,7 @@ private fun Brain.UnlockScreen() = Screen(setOf(0, 1),
 private fun Brain.HomeScreen() {
     val t = now()
     val fresh = news.size
-    val family = people.filter { it.family }.ifEmpty { people }.take(4)
+    val family = family.ifEmpty { people }.take(4)
     val clock: Piece = {
         Line(Modifier.height(35.u)) {
             Column(Modifier.weight(1f)) {
@@ -209,8 +311,7 @@ private fun Brain.HomeScreen() {
     }
     val loading by pack.progress.collectAsState()
     val hint: Piece = {
-        val p = loading
-        if (p != null) Words(s.fetching((p * 100).toInt()), 6.6, Modifier.fillMaxWidth(), lines = 1)
+        voiceNews(loading)?.let { Words(it, 6.6, Modifier.fillMaxWidth(), lines = 1) }
     }
     if (split == Split.DESK) Screen(setOf(0), {
         Line(Modifier.weight(1f)) {
@@ -314,7 +415,7 @@ private fun Brain.EditScreen() {
         {
             Line(Modifier.height(if (split == Split.DESK && !typing) 60.u else 24.u)) {
                 Small(s.back, Icons.back, big = false) { back() }
-                if (d.id != null && !typing) Small(if (sure) s.delSure else s.del, Icons.cross, Kind.STOP, big = false) { deleteDraft() }
+                if (d.id != null && !typing && !guided) Small(if (sure) s.delSure else s.del, Icons.cross, Kind.STOP, big = false) { deleteDraft() }
                 Small(s.save, Icons.tick, Kind.GO, big = false) { saveDraft() }
             }
         }, across = true)
@@ -685,17 +786,16 @@ private fun Brain.SettingsScreen() {
         { group(s.colour, Modifier.weight(1f), listOf("A" to Look.YELLOW, "B" to Look.WHITE, "C" to Look.CREAM).map { (n, v) -> Triple(n, look == v) { pickLook(v) } }) },
         { group(s.voice, Modifier.weight(1f), listOf(s.slow to .7f, s.norm to .85f, s.fast to 1.05f).map { (n, v) -> Triple(n, rate == v) { pickRate(v) } }) },
         {
-            if (roles[3]) group(s.echo, Modifier.weight(1f), listOf(s.yes to true, s.off to false).map { (n, v) -> Triple(n, echo == v) { pickEcho(v) } })
-            else group(s.s4, Modifier.weight(1f), listOf(Triple(s.useKeyboard, false) { role(3) }))
+            if (keyboard) group(s.echo, Modifier.weight(1f), listOf(s.yes to true, s.off to false).map { (n, v) -> Triple(n, echo == v) { pickEcho(v) } })
+            else group(s.s4, Modifier.weight(1f), listOf(Triple(s.useKeyboard, false) { pickKeyboard() }))
         },
         {
             // Side by side, so that the choices above never shrink into thin buttons.
             val p = loading
-            val missing = !roles.take(3).all { it }
             if (missing || !pack.complete) Line(if (split == Split.DESK) Modifier.weight(1f) else Modifier.height(22.u)) {
                 val m = Modifier.weight(1f).fillMaxHeight()
                 if (missing) Key(s.finish, null, m, Kind.STRONG, 8) { setup() }
-                if (!pack.complete) Key(if (p == null) s.fetch else s.fetching((p * 100).toInt()), null, m, Kind.STRONG, 8) { fetchVoice() }
+                if (!pack.complete) Key(if (p == null) s.fetch else s.fetching((p * 100).toInt()), null, m, Kind.STRONG, 8) { voiceAnyway() }
             }
         },
         across = true, bar = { Bar() })

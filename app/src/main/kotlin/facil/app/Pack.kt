@@ -3,9 +3,11 @@ package facil.app
 import android.app.ActivityManager
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -40,18 +42,29 @@ class Pack(private val context: Context, private val scope: CoroutineScope) {
     fun has(p: Part) = dir(p).isDirectory
     private val needed = Part.entries - Part.HEAR_BEST
     val complete get() = needed.all(::has)
+    private val room get() = context.filesDir.usableSpace > 700_000_000
+    /** The voices are missing and there is nowhere to put them. */
+    val full get() = !complete && progress.value == null && !room
+    /** Really on the internet, not only joined to a Wi-Fi that still wants something. */
+    val online get() = context.getSystemService(ConnectivityManager::class.java).run {
+        getNetworkCapabilities(activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }
     val metered get() = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
     /** [ready] is called as each part arrives. Picks up where it left off. */
     fun fetch(ready: (Part) -> Unit) {
-        if (complete || job?.isActive == true) return
+        if (complete || job?.isActive == true || !room) return
         job = scope.launch(Dispatchers.IO) {
             val total = needed.sumOf { it.size }.toFloat()
             var before = 0L
             for (p in needed) {
                 if (!has(p)) {
-                    val got = runCatching { fetch(p) { progress.value = (before + it) / total } }
-                    if (got.isFailure) { progress.value = null; return@launch }
+                    progress.value = before / total
+                    var tries = 0
+                    while (runCatching { fetch(p) { progress.value = (before + it) / total } }.isFailure) {
+                        if (++tries == 5 || !online) { progress.value = null; return@launch }
+                        delay(3000L * tries)
+                    }
                     ready(p)
                 }
                 before += p.size

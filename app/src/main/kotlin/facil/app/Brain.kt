@@ -9,14 +9,19 @@ import android.graphics.Bitmap
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.provider.MediaStore
+import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.telephony.SmsManager
@@ -38,6 +43,9 @@ import java.time.LocalTime
 
 enum class At { LANG, SETUP, UNLOCK, HOME, BOOK, PERSON, EDIT, DIAL, CALLING, INCOMING, MSGS, CONV, ALERT, TALK, SENT, MEDS, MED, MEDADD, HELP, APPS, LIGHT, PHOTOS, SETTINGS }
 
+/** The steps of the first run, in order. Those already done are passed over. */
+enum class Stage { VOICE, PHONE, MESSAGES, CALLS, MIC, CONTACTS, PLACE, NOTICES, FAMILY, FIRST, HOME, KEYBOARD, READY }
+
 /** A phone book page while it is being written. */
 data class Draft(val id: String?, val name: String, val number: String, val aka: String, val family: Boolean, val photo: Bitmap? = null, val uri: Uri? = null)
 
@@ -46,7 +54,9 @@ interface Hands {
     fun ask(permissions: List<String>, then: () -> Unit)
     fun ask(role: String, then: () -> Unit)
     fun appInfo()
+    fun settings(page: String)
     fun pickPhoto()
+    fun pickContact()
 }
 
 /** Everything that is going on: which screen, what was said, and what to do about it. Survives folding and turning. */
@@ -61,6 +71,7 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
     private val mouth = speech.mouth
     var hands: Hands? = null
     var resumed = false
+    var focused = false
 
     var lang by mutableStateOf(store.lang ?: Lang.ES)
         private set
@@ -112,8 +123,18 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
     /** She touched delete once, and the button now asks if she means it. */
     var sure by mutableStateOf(false)
         private set
-    /** Pieces of the setup already done: home, phone, messages. */
-    var roles by mutableStateOf(listOf(false, false, false, false))
+    var stage by mutableStateOf(store.stage)
+        private set
+    /** What this step asked for was refused, so it says what will be missing. */
+    var refused by mutableStateOf(false)
+        private set
+    /** Android no longer asks, and only its settings can change it. */
+    var barred by mutableStateOf(false)
+        private set
+    /** Something of the setup is left to do. */
+    var missing by mutableStateOf(false)
+        private set
+    var keyboard by mutableStateOf(false)
         private set
 
     var heard by mutableStateOf("")
@@ -141,8 +162,15 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
     }
     private var watching = emptySet<Uri>()
 
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        /** Behind another app, the phone's settings too, Android cuts the internet off. */
+        override fun onBlockedStatusChanged(n: Network, blocked: Boolean) { if (!blocked) bringVoice() }
+        override fun onCapabilitiesChanged(n: Network, c: NetworkCapabilities) { bringVoice(); if (at == At.SETUP && stage == Stage.VOICE) checkRoles() }
+    }
+
     init {
         viewModelScope.launch { Calls.now.collect(::callChanged) }
+        app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network, Handler(Looper.getMainLooper()))
         refresh()
     }
 
@@ -166,6 +194,7 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
             texts = t
             newestText = t.lastOrNull()?.date ?: 0
             if (new != null && resumed && at in idle) arrive(new.key)
+            checkRoles()
             apps = world.apps(s, store)
         }
     }
@@ -183,6 +212,8 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
     private fun person(key: String) = people.find { tail(it.number) == key }
     /** Someone from the phone book, or a stand-in who goes by their number. */
     private fun someone(address: String) = person(tail(address)) ?: Contact(Person("", address), address)
+    /** Who help calls comes first. */
+    val family get() = people.filter { it.family }.sortedBy { it.id != store.first }
     private fun contact(p: Person) = people.find { it.id == p.id }
 
     val news get() = texts.filter { it.fresh && person(it.key) != null }
@@ -240,8 +271,10 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
     fun back() {
         when (at) {
             At.LANG, At.HOME, At.CALLING, At.INCOMING -> return
-            At.SETUP -> return if (store.ready) home() else go(At.LANG)
-            At.UNLOCK -> return setup()
+            At.SETUP -> return Stage.entries.lastOrNull { it < stage && (it == Stage.FAMILY && app.may(READ_CONTACTS) || !isDone(it)) }?.let(::enter)
+                ?: if (store.ready) home() else go(At.LANG)
+            At.UNLOCK -> return enter(stage)
+            At.EDIT -> if (guided) return enter(Stage.FAMILY)
             At.HELP -> return cancelHelp()
             At.MED -> if (due) return later()
             else -> if (page > 0 && at != At.PHOTOS) { mouth.hush(); page--; return }
@@ -270,9 +303,8 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
 
     fun choose(l: Lang) {
         speak(l)
-        go(At.SETUP)
-        checkRoles()
-        say(s.welcome)
+        bringVoice()
+        setup()
     }
 
     private fun speak(l: Lang) {
@@ -283,55 +315,150 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
-    fun checkRoles() {
-        // Newer phones hide other launchers from apps, so looking for the home app always finds this one.
-        val home = if (Build.VERSION.SDK_INT >= 29) app.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
-        else app.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName == app.packageName
-        roles = listOf(home, Calls.isPhoneApp(app), app.may(READ_SMS, SEND_SMS, RECEIVE_SMS), Keyboard.chosen(app))
+    private fun wanted(t: Stage) = when (t) {
+        Stage.MESSAGES -> listOf(READ_SMS, SEND_SMS, RECEIVE_SMS)
+        Stage.CALLS -> listOf(CALL_PHONE, READ_PHONE_STATE, READ_PHONE_NUMBERS, READ_CALL_LOG)
+        Stage.MIC -> listOf(RECORD_AUDIO)
+        Stage.CONTACTS -> listOf(READ_CONTACTS, WRITE_CONTACTS)
+        Stage.PLACE -> listOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION)
+        Stage.NOTICES -> if (Build.VERSION.SDK_INT >= 33) listOf(POST_NOTIFICATIONS) else emptyList()
+        else -> emptyList()
     }
 
-    fun role(n: Int) {
-        when (n) {
-            0 -> hands?.ask("android.app.role.HOME") { checkRoles() }
-            1 -> hands?.ask("android.app.role.DIALER") { asked(1) }
-            3 -> if (Keyboard.choose(app)) say(s.chooseKeyboard)
-            else -> hands?.ask(listOf(READ_SMS, SEND_SMS, RECEIVE_SMS)) { asked(2) }
+    private fun isDone(t: Stage): Boolean = when (t) {
+        Stage.VOICE -> pack.complete || pack.online && (store.mobile || !pack.metered)
+        // A tablet that cannot be a phone has nothing to do here.
+        Stage.PHONE -> Calls.isPhoneApp(app) || Build.VERSION.SDK_INT >= 29 && !app.getSystemService(RoleManager::class.java).isRoleAvailable(RoleManager.ROLE_DIALER)
+        // Newer phones hide other launchers from apps, so looking for the home app always finds this one.
+        Stage.HOME -> if (Build.VERSION.SDK_INT >= 29) app.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
+        else app.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName == app.packageName
+        Stage.PLACE -> app.may(ACCESS_COARSE_LOCATION)
+        // The favourites that were already in the phone may be anyone, so the first time they are always shown.
+        Stage.FAMILY -> !app.may(READ_CONTACTS) || (store.ready || stage > Stage.FAMILY) && people.any { it.family }
+        Stage.FIRST -> people.count { it.family } < 2 || people.any { it.family && it.id == store.first }
+        Stage.KEYBOARD -> Keyboard.chosen(app)
+        Stage.READY -> false
+        else -> app.may(*(wanted(t) - READ_PHONE_NUMBERS).toTypedArray())
+    }
+
+    private fun anyMissing() = Stage.entries.any { it !in setOf(Stage.VOICE, Stage.KEYBOARD, Stage.READY) && !isDone(it) }
+
+    /** Looks again at what is allowed by now, and moves on from a step that got done, also when it was in Android's own settings. */
+    fun checkRoles() {
+        keyboard = Keyboard.chosen(app)
+        missing = anyMissing()
+        when {
+            at == At.UNLOCK && resumed && looked -> unlocked()
+            at != At.SETUP || stage == Stage.FAMILY || stage == Stage.FIRST -> Unit
+            isDone(stage) -> next()
+            // Android wants a keyboard allowed first and chosen after, and only listens to the window in front.
+            stage == Stage.KEYBOARD && choosing && focused && Keyboard.allowed(app) -> {
+                choosing = false
+                viewModelScope.launch { delay(400); Keyboard.choose(app) }
+            }
         }
     }
 
-    fun setup() { go(At.SETUP); checkRoles() }
+    private fun enter(t: Stage) {
+        stage = t
+        store.stage = t
+        missing = anyMissing()
+        refused = false
+        barred = false
+        choosing = false
+        go(At.SETUP)
+        val step = s.step(t)
+        say("${step.title}. ${step.why}")
+    }
 
-    private var refused = 1
+    fun next() = enter(Stage.entries.first { it > stage && !isDone(it) })
 
-    private fun asked(n: Int) {
+    fun setup() = enter(Stage.entries.first { !isDone(it) })
+
+    private var choosing = false
+    private var askedAt = 0L
+
+    /** The big button of a step. */
+    fun allow() {
+        val t = stage
+        askedAt = SystemClock.elapsedRealtime()
+        when (t) {
+            Stage.VOICE -> hands?.settings(Settings.ACTION_WIFI_SETTINGS)
+            Stage.PHONE, Stage.HOME ->
+                if (barred) hands?.settings(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+                else hands?.ask(if (t == Stage.PHONE) "android.app.role.DIALER" else "android.app.role.HOME") { asked(t) }
+            Stage.KEYBOARD -> { choosing = !Keyboard.allowed(app); Keyboard.choose(app) }
+            Stage.READY -> start()
+            else -> if (barred) appInfo() else hands?.ask(wanted(t)) { asked(t) }
+        }
+    }
+
+    private fun asked(t: Stage) {
+        // The phone app is given everything about calls except this, without a window of its own.
+        if (t == Stage.PHONE && Calls.isPhoneApp(app)) hands?.ask(listOf(READ_PHONE_NUMBERS)) {}
         checkRoles()
         refresh()
-        if (roles[n] || !app.locked) return
-        refused = n
-        go(At.UNLOCK)
-        say(s.locked)
+        if (at != At.SETUP || stage != t) return
+        if (app.locked && (t == Stage.PHONE || t == Stage.MESSAGES)) {
+            looked = false
+            go(At.UNLOCK)
+            return say("${s.locked}. ${s.unlock("").first()}")
+        }
+        refused = true
+        // An answer faster than any finger came from Android itself.
+        barred = SystemClock.elapsedRealtime() - askedAt < 400
+        say(s.step(t).lost)
     }
 
-    fun appInfo() { hands?.appInfo() }
+    /** Went to the app's page in the settings, so on the way back it is worth asking again. */
+    private var looked = false
+
+    fun appInfo() { looked = true; hands?.appInfo() }
 
     /** Back from the settings of the phone: ask again for what was refused. */
-    fun unlocked() { setup(); role(refused) }
+    fun unlocked() { looked = false; go(At.SETUP); allow() }
 
-    fun start() {
-        val all = buildList {
-            addAll(listOf(READ_CONTACTS, WRITE_CONTACTS, CALL_PHONE, READ_PHONE_STATE, READ_PHONE_NUMBERS, READ_CALL_LOG, RECORD_AUDIO, ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION))
-            if (Build.VERSION.SDK_INT >= 33) addAll(listOf(POST_NOTIFICATIONS, READ_MEDIA_IMAGES)) else add(READ_EXTERNAL_STORAGE)
-        }
-        hands?.ask(all) {
-            store.ready = true
-            refresh()
-            home()
-            say(s.need)
-            if (!pack.metered) fetchVoice()
+    /** The phone app and the messages wait behind the same lock. */
+    fun leaveLocked() { if (stage < Stage.MESSAGES) stage = Stage.MESSAGES; next() }
+
+    fun pickKeyboard() { if (Keyboard.choose(app)) say(s.chooseKeyboard) }
+
+    fun pickFamily() { hands?.pickContact() }
+
+    fun picked(uri: Uri) {
+        viewModelScope.launch {
+            val id = withContext(Dispatchers.IO) { runCatching { book.picked(uri) }.getOrNull() }
+            people = withContext(Dispatchers.IO) { runCatching { book.load() }.getOrDefault(people) }
+            people.find { it.id == id }?.let(::edit)
         }
     }
 
-    fun fetchVoice() = pack.fetch { warm() }
+    fun first(c: Contact) { store.first = c.id; next() }
+
+    fun start() {
+        store.ready = true
+        checkRoles()
+        refresh()
+        home()
+        say(s.need)
+        warm()
+    }
+
+    /** Brings the voices as soon as there is internet that costs nothing, and again whenever it was cut off. */
+    private fun bringVoice() { if (store.lang != null && !pack.complete && pack.online && (store.mobile || !pack.metered)) fetchVoice() }
+
+    /** She, or whoever is helping, wants them now, whatever the internet. */
+    fun voiceAnyway() { store.mobile = true; bringVoice(); if (at == At.SETUP) checkRoles() }
+
+    /** What there is to say about the voices while they are not here. */
+    fun voiceNews(p: Float?) = when {
+        p != null -> s.fetching((p * 100).toInt())
+        pack.complete -> null
+        pack.full -> s.noRoom
+        else -> s.voiceWaits
+    }
+
+    private fun fetchVoice() = pack.fetch { warm() }
 
     /** Loads the voice ahead of time so the first answer does not lag. */
     fun warm() {
@@ -358,13 +485,18 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
 
     /* ---- Phone book ---- */
 
+    /** The page being written belongs to the setup, and goes back to it. */
+    var guided = false
+        private set
+
     fun openBook() { go(At.BOOK); say("${s.call}. ${s.who}") }
     fun open(c: Contact) { who = c; go(At.PERSON); say(c.name) }
 
     fun edit(c: Contact?) {
         val go = {
-            draft = c?.let { Draft(it.id.ifEmpty { null }, if (it.id.isEmpty()) "" else it.name, it.number, store.aliases(it.id), it.family, uri = it.photo) }
-                ?: Draft(null, "", "", "", people.none { it.family })
+            guided = at == At.SETUP
+            draft = c?.let { Draft(it.id.ifEmpty { null }, if (it.id.isEmpty()) "" else it.name, it.number, store.aliases(it.id), it.family || guided, uri = it.photo) }
+                ?: Draft(null, "", "", "", guided || people.none { it.family })
             go(At.EDIT)
         }
         if (app.may(READ_CONTACTS, WRITE_CONTACTS)) go() else hands?.ask(listOf(READ_CONTACTS, WRITE_CONTACTS)) { refresh(); go() }
@@ -386,7 +518,7 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
             while (people.any { it.name.equals(name, true) && it.id != d.id }) name += " 2"
             val id = withContext(Dispatchers.IO) { runCatching { book.save(d.id, name, d.number.trim(), d.aka, d.family, d.photo) }.getOrNull() }
             people = withContext(Dispatchers.IO) { runCatching { book.load() }.getOrDefault(people) }
-            people.find { it.id == id }?.let(::open) ?: openBook()
+            if (guided) enter(Stage.FAMILY) else people.find { it.id == id }?.let(::open) ?: openBook()
         }
     }
 
@@ -396,7 +528,7 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { runCatching { book.delete(id) } }
             people = people.filter { it.id != id }
-            openBook()
+            if (guided) enter(Stage.FAMILY) else openBook()
         }
     }
 
@@ -606,7 +738,7 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
     fun help(emergency: Boolean = false, l: Lang = lang) {
         val say = Strings(l)
         dialog.reset()
-        val family = people.filter { it.family && it.number.isNotEmpty() }
+        val family = family.filter { it.number.isNotEmpty() }
         go(At.HELP)
         helper = if (emergency) Calls.emergencyNumber(app) else family.firstOrNull()?.name
         count = 5
@@ -816,12 +948,13 @@ class Brain(private val app: Application) : AndroidViewModel(app) {
             "mic" -> hands?.ask(listOf(RECORD_AUDIO)) { if (!app.may(RECORD_AUDIO)) tell(s.allowMic) }
             Intent.ACTION_DIAL -> dial(i.data)
             Intent.ACTION_VOICE_COMMAND -> talk()
-            Intent.ACTION_MAIN -> if (i.hasCategory(Intent.CATEGORY_HOME) && Calls.now.value == null && at !in setOf(At.LANG, At.SETUP, At.UNLOCK, At.HELP)) home()
+            Intent.ACTION_MAIN -> if (i.hasCategory(Intent.CATEGORY_HOME) && Calls.now.value == null && at !in setOf(At.LANG, At.UNLOCK, At.HELP) && !(at == At.SETUP && stage == Stage.HOME)) home()
         }
     }
 
     override fun onCleared() {
         app.contentResolver.unregisterContentObserver(changes)
+        app.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
         if (!ears.held) ears.stop()
         mouth.hush()
     }

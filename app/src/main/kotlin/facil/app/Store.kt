@@ -31,6 +31,16 @@ class Store(context: Context) {
         get() = p.getString("lang", null)?.let(Lang::valueOf)
         set(v) = p.edit().putString("lang", v?.name).apply()
     var ready by Flag("ready", false)
+    /** How far the setup got: Android restarts the app when it becomes the home app, in the middle of it. */
+    var stage: Stage
+        get() = runCatching { Stage.valueOf(p.getString("stage", null)!!) }.getOrDefault(Stage.VOICE)
+        set(v) = p.edit().putString("stage", v.name).apply()
+    /** The voices may come over the phone's own internet, which can cost money. */
+    var mobile by Flag("mobile", false)
+    /** The contact id of who Help calls first. */
+    var first: String
+        get() = p.getString("first", "")!!
+        set(v) = p.edit().putString("first", v).apply()
     /** The keyboard says each word once it is typed. */
     var echo by Flag("echo", true)
     var look: Look

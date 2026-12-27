@@ -32,13 +32,13 @@ Para teléfonos y tabletas con Android 9 o más nuevo. Conéctese a Wi-Fi: las v
 1. En el teléfono, abra la [última versión](https://github.com/r0mn-creator/Facil/releases/latest) y toque el archivo `Facil-….apk`.
 2. Ábralo al terminar la descarga. Si Android dice que no puede instalar apps de ese lugar, toque **Configuración**,
    permítalo y regrese. Si Play Protect avisa que no conoce la app, usted decide si la instala.
-3. Elija **Español** o **English**, y deje que Fácil sea su Inicio, Teléfono, Mensajes y, si quiere, Teclado.
+3. Elija **Español** o **English**. De ahí en adelante Fácil la lleva paso a paso: cada pantalla pide una sola cosa y dice
+   para qué es. Al final usted elige a su familia y a quién llama **Ayuda** primero.
 4. En Android 15 o más nuevo, el teléfono primero dirá que no. Fácil le muestra qué hacer: **Abrir ajustes**, **⋮** arriba
    a la derecha, **Permitir configuración restringida**, y regresar.
-5. Toque **Empezar** y acepte los permisos. Podrá hablarle cuando termine «Preparando la voz».
+5. Toque **Empezar**. Las voces se bajan mientras tanto; podrá hablarle cuando termine «Preparando la voz».
 
-Si no hizo algún paso, está en Apps → Ajustes → **Terminar de instalar**. Para que **Ayuda** sepa a quién llamar, abra a esa
-persona en Llamar, toque Cambiar y marque **Es mi familia**.
+Con **Seguir sin esto** se salta un paso. Queda en Apps → Ajustes → **Terminar de instalar**.
 
 **Para quitarlo:** Ajustes del teléfono → Aplicaciones → Fácil → Desinstalar. Vuelven el inicio y el teléfono de antes. Los
 contactos y mensajes se quedan.
@@ -51,13 +51,13 @@ phones with 8 GB of memory.
 1. On the phone, open the [latest release](https://github.com/r0mn-creator/Facil/releases/latest) and touch the `Facil-….apk` file.
 2. Open it once it has downloaded. If Android says it can't install apps from there, touch **Settings**, allow it and go
    back. If Play Protect says it does not know the app, whether to install it is up to you.
-3. Choose **Español** or **English**, then let Fácil be your Home, Phone, Messages and, if you like, Keyboard.
+3. Choose **Español** or **English**. From there Fácil leads the way: each screen asks for one thing and says what it is
+   for. At the end you choose your family and whom **Help** calls first.
 4. On Android 15 or newer the phone first says no. Fácil shows what to do: **Open settings**, **⋮** at the top right,
    **Allow restricted settings**, and come back.
-5. Touch **Start** and accept the permissions. You can talk to it once "Getting the voice ready" is done.
+5. Touch **Start**. The voices download in the meantime; you can talk to it once "Getting the voice ready" is done.
 
-A step you skipped is under Apps → Settings → **Finish setting up**. So that **Help** knows whom to call, open that person
-under Call, touch Change and mark **This is family**.
+**Go on without it** skips a step. It stays under Apps → Settings → **Finish setting up**.
 
 **To remove it:** phone settings → Apps → Fácil → Uninstall. The old home screen and phone app come back. Contacts and
 messages stay.
